@@ -412,6 +412,122 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
   app.get('/auth/callback', handleGoogleCallback);
   app.get('/auth/callback/', handleGoogleCallback);
 
+  function resolveAppBaseUrl(req: express.Request): string {
+    const appUrl = process.env.APP_URL?.trim();
+    if (appUrl && appUrl !== 'MY_APP_URL' && appUrl.startsWith('http')) {
+      return appUrl.replace(/\/+$/, '');
+    }
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    if (originHeader.startsWith('http')) {
+      return originHeader.replace(/\/+$/, '');
+    }
+    const protoHeader =
+      typeof req.headers['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'] : req.protocol;
+    const host = req.get('host') || 'localhost:3000';
+    return `${protoHeader || 'http'}://${host}`;
+  }
+
+  function escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  async function sendWelcomeEmail(params: {
+    to: string;
+    name: string;
+    professionalType: DbProfessionalType;
+    signupMethod: 'google' | 'email';
+    baseUrl: string;
+  }): Promise<void> {
+    const resend = getResendConfig();
+    if (!resend.configured) {
+      console.warn('[Resend] RESEND_API_KEY não configurada — e-mail de boas-vindas não enviado.');
+      return;
+    }
+
+    const safeName = escapeHtml(params.name);
+    const profileLabel =
+      params.professionalType === 'seller' ? 'Vendedor(a) / Consultor(a)' : 'Arquiteto(a)';
+    const methodLabel =
+      params.signupMethod === 'google' ? 'Conta Google' : 'E-mail e senha';
+
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #F7F6F2; padding: 32px 16px; color: #242424;">
+        <div style="max-width: 540px; margin: 0 auto; background-color: #FFFFFF; border: 1px solid #D9D1C5; border-radius: 6px; padding: 32px;">
+          <div style="text-align: center; border-bottom: 1px solid #EFECE6; padding-bottom: 20px; margin-bottom: 24px;">
+            <div style="font-size: 22px; letter-spacing: 0.25em; font-weight: 600; color: #242424;">ORO CASA</div>
+            <div style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #8C734B; margin-top: 4px;">Bem-vindo(a) ao Portal</div>
+          </div>
+
+          <p style="font-size: 16px; line-height: 1.6; margin: 0 0 14px;">Olá, <strong>${safeName}</strong>!</p>
+          <p style="font-size: 14px; line-height: 1.65; color: #5A5752; margin: 0 0 20px;">
+            Sua conta <strong>${escapeHtml(profileLabel)}</strong> na <strong>ORO CASA</strong> foi criada com sucesso via ${escapeHtml(methodLabel)}.
+          </p>
+
+          <div style="background-color: #F7F6F2; border: 1px solid #D9D1C5; border-radius: 6px; padding: 18px 20px; margin-bottom: 24px;">
+            <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.14em; color: #8C734B; font-weight: 600; margin-bottom: 10px;">
+              O que você já pode fazer no sistema
+            </div>
+            <ul style="margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.75; color: #242424;">
+              <li>Consultar valores e prazos de toda a coleção de mobiliário</li>
+              <li>Baixar arquivos <strong>.SKP</strong> e visualizar móveis em <strong>3D 360°</strong></li>
+              <li>Criar e compartilhar <strong>Bibliotecas</strong> personalizadas</li>
+              <li>Montar projetos por ambiente e gerar <strong>Orçamentos em PDF</strong></li>
+            </ul>
+          </div>
+
+          <div style="text-align: center; margin-bottom: 24px;">
+            <a href="${params.baseUrl}" style="display: inline-block; background-color: #242424; color: #FFFFFF; text-decoration: none; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; padding: 13px 28px; border-radius: 4px;">
+              Acessar ORO CASA
+            </a>
+          </div>
+
+          <p style="font-size: 12px; line-height: 1.5; color: #77746F; margin: 0; border-top: 1px solid #EFECE6; padding-top: 16px;">
+            Este é um e-mail automático enviado por naoresponda@jssoftware.com.br. Caso precise redefinir sua senha no futuro, basta clicar em &ldquo;Esqueceu a senha?&rdquo; na tela de login.
+          </p>
+        </div>
+      </div>
+    `;
+
+    const text = [
+      `Olá, ${params.name}!`,
+      '',
+      `Sua conta (${profileLabel}) na ORO CASA foi criada com sucesso via ${methodLabel}.`,
+      '',
+      'Agora você já pode consultar preços, baixar arquivos .SKP, visualizar móveis em 3D 360°, criar bibliotecas e gerar orçamentos em PDF.',
+      '',
+      `Acesse o portal em: ${params.baseUrl}`,
+    ].join('\n');
+
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resend.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: resend.fromEmail,
+          to: [params.to],
+          subject: 'Bem-vindo(a) à ORO CASA — Sua conta foi criada',
+          html,
+          text,
+        }),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => '');
+        console.error('[Resend] Falha ao enviar e-mail de boas-vindas:', response.status, errBody);
+      }
+    } catch (err) {
+      console.error('[Resend] Erro de rede ao enviar e-mail de boas-vindas:', err);
+    }
+  }
+
   // First access onboarding completion (creates account & authenticates)
   app.post('/api/auth/complete-onboarding', jsonParser, (req: AuthenticatedRequest, res: Response) => {
     try {
@@ -489,6 +605,14 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
       const token = createSessionToken(created.id);
       setSessionCookie(req, res, token);
 
+      void sendWelcomeEmail({
+        to: created.email,
+        name: created.name,
+        professionalType: created.professional_type,
+        signupMethod: body.onboardingToken ? 'google' : 'email',
+        baseUrl: resolveAppBaseUrl(req),
+      });
+
       res.status(201).json({
         success: true,
         token,
@@ -499,30 +623,6 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
       res.status(500).json({ success: false, error: msg });
     }
   });
-
-  function resolveAppBaseUrl(req: express.Request): string {
-    const appUrl = process.env.APP_URL?.trim();
-    if (appUrl && appUrl !== 'MY_APP_URL' && appUrl.startsWith('http')) {
-      return appUrl.replace(/\/+$/, '');
-    }
-    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
-    if (originHeader.startsWith('http')) {
-      return originHeader.replace(/\/+$/, '');
-    }
-    const protoHeader =
-      typeof req.headers['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'] : req.protocol;
-    const host = req.get('host') || 'localhost:3000';
-    return `${protoHeader || 'http'}://${host}`;
-  }
-
-  function escapeHtml(value: string): string {
-    return value
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
 
   // Email + password registration
   app.post('/api/auth/register', jsonParser, (req: AuthenticatedRequest, res: Response) => {
@@ -602,6 +702,14 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
       const created = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as unknown as DbUserRow;
       const token = createSessionToken(created.id);
       setSessionCookie(req, res, token);
+
+      void sendWelcomeEmail({
+        to: created.email,
+        name: created.name,
+        professionalType: created.professional_type,
+        signupMethod: 'email',
+        baseUrl: resolveAppBaseUrl(req),
+      });
 
       res.status(201).json({
         success: true,
