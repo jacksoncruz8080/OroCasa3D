@@ -1,0 +1,8 @@
+{
+  "name": "Remix ORO CASA — Portal Digital de Móveis de Luxo",
+  "description": "Plataforma exclusiva de mobiliário solto de luxo para arquitetura de interiores, catálogo público e portal profissional de especificação, orçamentos e arquivos 3D.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

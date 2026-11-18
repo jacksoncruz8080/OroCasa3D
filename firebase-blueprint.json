@@ -1,0 +1,111 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile for architects, sales consultants, and administrators",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["architect", "sales", "admin", "guest"] },
+        "status": { "type": "string", "enum": ["active", "pending_approval", "blocked"] },
+        "phone": { "type": "string", "maxLength": 30 },
+        "company": { "type": "string", "maxLength": 120 },
+        "caurcau": { "type": "string", "maxLength": 50 },
+        "city": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 4 },
+        "instagram": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "name", "email", "role", "status", "createdAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Luxury furniture product in the ORO CASA catalog",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 50 },
+        "name": { "type": "string", "maxLength": 120 },
+        "categoryId": { "type": "string", "maxLength": 60 },
+        "categoryName": { "type": "string", "maxLength": 60 },
+        "manufacturerId": { "type": "string", "maxLength": 60 },
+        "manufacturerName": { "type": "string", "maxLength": 60 },
+        "price": { "type": "number" },
+        "dimensions": { "type": "object" },
+        "materials": { "type": "array" },
+        "finishes": { "type": "array" },
+        "images": { "type": "array" },
+        "skpUrl": { "type": "string", "maxLength": 255 },
+        "stock": { "type": "number" },
+        "published": { "type": "boolean" },
+        "environment": { "type": "string", "maxLength": 60 },
+        "style": { "type": "string", "maxLength": 60 },
+        "leadTimeWeeks": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "code", "name", "categoryId", "categoryName", "price", "published", "createdAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Architect project organized by rooms and selected furniture items",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "architectId": { "type": "string", "maxLength": 128 },
+        "architectName": { "type": "string", "maxLength": 120 },
+        "rooms": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "name", "clientName", "architectId", "rooms", "createdAt"]
+    },
+    "Quote": {
+      "title": "Quote",
+      "description": "Formal commercial proposal with pricing, discounts, and terms",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 40 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "projectName": { "type": "string", "maxLength": 120 },
+        "architectId": { "type": "string", "maxLength": 128 },
+        "architectName": { "type": "string", "maxLength": 120 },
+        "salesPersonName": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "totalDiscount": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "validUntil": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["draft", "sent", "negotiation", "approved", "rejected"] },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "code", "clientName", "items", "grandTotal", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User account profiles"
+    },
+    "/products/{productId}": {
+      "schema": "Product",
+      "description": "Catalog items"
+    },
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Architect projects"
+    },
+    "/quotes/{quoteId}": {
+      "schema": "Quote",
+      "description": "Proposals and quotes"
+    }
+  }
+}

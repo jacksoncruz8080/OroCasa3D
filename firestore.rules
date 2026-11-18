@@ -1,0 +1,52 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'jacksontesteapi@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Products collection (Catalog)
+    match /products/{productId} {
+      allow read: if isValidId(productId);
+      allow write: if isAdmin();
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if isSignedIn() && request.auth.uid == userId;
+      allow update: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    // Projects collection
+    match /projects/{projectId} {
+      allow read: if isSignedIn() && (resource.data.architectId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.architectId == request.auth.uid;
+      allow update, delete: if isSignedIn() && (resource.data.architectId == request.auth.uid || isAdmin());
+    }
+
+    // Quotes collection
+    match /quotes/{quoteId} {
+      allow read: if isSignedIn() && (resource.data.architectId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn();
+      allow update, delete: if isSignedIn() && (resource.data.architectId == request.auth.uid || isAdmin());
+    }
+  }
+}
