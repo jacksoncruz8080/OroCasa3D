@@ -50,7 +50,7 @@ import {
 } from '../../utils/calculations.ts';
 import { FurnitureViewer3D } from '../3d/FurnitureViewer3D.tsx';
 import { registerModelFile, SAMPLE_LUXURY_GLB_MODELS, downloadProductSkpFile } from '../3d/modelStore.ts';
-import { upload3DAsset } from '../../lib/storageService.ts';
+import { upload3DAsset, uploadImageAsset } from '../../lib/storageService.ts';
 
 type AdminTab = 'dashboard' | 'products' | 'models3d' | 'users' | 'quotes' | 'categories' | 'manufacturers' | 'settings';
 
@@ -126,6 +126,7 @@ export const AdminPanel: React.FC = () => {
   const [prodModel3dUrl, setProdModel3dUrl] = useState('');
   const [prodModel3dFormat, setProdModel3dFormat] = useState<'glb' | 'gltf' | 'procedural'>('procedural');
   const [prodModel3dStatus, setProdModel3dStatus] = useState<'ready' | 'processing' | 'none'>('ready');
+  const [isUploadingProdImages, setIsUploadingProdImages] = useState(false);
 
   // 3D & SKP Management Modal & Preview States
   const [preview3dModalOpen, setPreview3dModalOpen] = useState(false);
@@ -169,6 +170,7 @@ export const AdminPanel: React.FC = () => {
   const [catSubtitle, setCatSubtitle] = useState('');
   const [catDesc, setCatDesc] = useState('');
   const [catImage, setCatImage] = useState('/src/assets/images/oro_sofa_verona_1794251819128.jpg');
+  const [isUploadingCatImage, setIsUploadingCatImage] = useState(false);
 
   // Manufacturer Modal
   const [manufacturerModalOpen, setManufacturerModalOpen] = useState(false);
@@ -467,6 +469,75 @@ export const AdminPanel: React.FC = () => {
       showToast(`Arquivo SketchUp persistido com sucesso!`);
     } catch (err: any) {
       console.warn('Erro ao persistir SKP:', err);
+    }
+  };
+
+  const handleProdModalImagesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    setIsUploadingProdImages(true);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of files) {
+        if (!file.type.startsWith('image/') && !/\.(jpg|jpeg|png|webp|avif|gif|svg)$/i.test(file.name)) {
+          showToast(`Arquivo ignorado (não é imagem válida): ${file.name}`);
+          continue;
+        }
+        const res = await uploadImageAsset(file);
+        uploadedUrls.push(res.url);
+      }
+
+      if (uploadedUrls.length > 0) {
+        const defaultPlaceholder = '/src/assets/images/oro_sofa_verona_1794251819128.jpg';
+        const existing = prodImages
+          .split(',')
+          .map((u) => u.trim())
+          .filter(Boolean);
+
+        const base =
+          !editingProductId && existing.length === 1 && existing[0] === defaultPlaceholder
+            ? []
+            : existing;
+
+        setProdImages([...base, ...uploadedUrls].join(', '));
+        showToast(
+          uploadedUrls.length === 1
+            ? 'Foto salva no disco persistente com sucesso!'
+            : `${uploadedUrls.length} fotos salvas no disco persistente!`
+        );
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Erro ao enviar imagem para o disco do servidor.');
+    } finally {
+      setIsUploadingProdImages(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveProdImageUrl = (indexToRemove: number) => {
+    const updated = prodImages
+      .split(',')
+      .map((u) => u.trim())
+      .filter(Boolean)
+      .filter((_, idx) => idx !== indexToRemove);
+    setProdImages(updated.join(', '));
+  };
+
+  const handleCatModalImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingCatImage(true);
+    try {
+      const res = await uploadImageAsset(file);
+      setCatImage(res.url);
+      showToast('Imagem da categoria salva no disco persistente!');
+    } catch (err: any) {
+      showToast(err?.message || 'Erro ao enviar imagem da categoria.');
+    } finally {
+      setIsUploadingCatImage(false);
+      e.target.value = '';
     }
   };
 
@@ -2146,13 +2217,52 @@ export const AdminPanel: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block uppercase text-[#77746F] mb-1 font-medium">URLs das Fotos (separadas por vírgula)</label>
-                  <input
-                    type="text"
-                    value={prodImages}
-                    onChange={(e) => setProdImages(e.target.value)}
-                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
-                  />
+                  <label className="block uppercase text-[#77746F] mb-1 font-medium">Fotos do Móvel (Upload no Disco ou URLs)</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={prodImages}
+                      onChange={(e) => setProdImages(e.target.value)}
+                      placeholder="/uploads/images/foto.jpg ou URL externa"
+                      className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] font-mono text-xs"
+                    />
+                    <label className="px-3 py-2.5 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded cursor-pointer font-medium text-xs flex items-center gap-1.5 transition-colors shrink-0 shadow-xs">
+                      <Upload className={`w-3.5 h-3.5 text-[#A58A60] ${isUploadingProdImages ? 'animate-pulse' : ''}`} />
+                      <span>{isUploadingProdImages ? 'Enviando...' : 'Upload Foto'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={isUploadingProdImages}
+                        onChange={handleProdModalImagesUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                  {prodImages.split(',').map((u) => u.trim()).filter(Boolean).length > 0 && (
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      {prodImages
+                        .split(',')
+                        .map((u) => u.trim())
+                        .filter(Boolean)
+                        .map((imgUrl, idx) => (
+                          <div key={`${imgUrl}-${idx}`} className="relative group w-12 h-12 rounded border border-[#D9D1C5] overflow-hidden bg-[#F7F6F2]">
+                            <img src={imgUrl} alt={`Foto ${idx + 1}`} className="w-full h-full object-cover" />
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveProdImageUrl(idx)}
+                              title="Remover foto"
+                              className="absolute top-0 right-0 bg-black/70 text-white w-4 h-4 flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                  <span className="text-[10px] text-[#77746F] block mt-1">
+                    Salvas no disco persistente do servidor (`/uploads/images/`) · Separe múltiplas URLs por vírgula
+                  </span>
                 </div>
                 <div>
                   <label className="block uppercase text-[#77746F] mb-1 font-medium">Arquivo Original SketchUp (.SKP)</label>
@@ -2910,13 +3020,31 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               <div>
-                <label className="block uppercase text-[#77746F] mb-1 font-medium">Imagem de Capa (URL)</label>
-                <input
-                  type="text"
-                  value={catImage}
-                  onChange={(e) => setCatImage(e.target.value)}
-                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded"
-                />
+                <label className="block uppercase text-[#77746F] mb-1 font-medium">Imagem de Capa (Disco ou URL)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={catImage}
+                    onChange={(e) => setCatImage(e.target.value)}
+                    className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] font-mono text-xs"
+                  />
+                  <label className="px-3 py-2.5 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded cursor-pointer font-medium text-xs flex items-center gap-1.5 transition-colors shrink-0 shadow-xs">
+                    <Upload className={`w-3.5 h-3.5 text-[#A58A60] ${isUploadingCatImage ? 'animate-pulse' : ''}`} />
+                    <span>{isUploadingCatImage ? 'Enviando...' : 'Upload Foto'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={isUploadingCatImage}
+                      onChange={handleCatModalImageUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                {catImage && (
+                  <div className="mt-2 w-20 h-14 rounded border border-[#D9D1C5] overflow-hidden bg-[#F7F6F2]">
+                    <img src={catImage} alt="Prévia da categoria" className="w-full h-full object-cover" />
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#F7F6F2]">
