@@ -11,7 +11,8 @@ import {
   FolderKanban, 
   FileText,
   ChevronDown,
-  Box
+  Box,
+  BookOpen
 } from 'lucide-react';
 import { UserRole } from '../../types/index.ts';
 import { OroCasaLogo } from '../common/OroCasaLogo.tsx';
@@ -36,6 +37,7 @@ export const Navbar: React.FC = () => {
   const navLinks = [
     { label: 'Início', view: 'home' as const },
     { label: 'Coleção', view: 'catalog' as const },
+    { label: 'Bibliotecas', view: 'libraries' as const },
     { label: 'Sobre a Oro Casa', view: 'about' as const },
     { label: 'Contato', view: 'contact' as const },
   ];
@@ -66,7 +68,7 @@ export const Navbar: React.FC = () => {
         </button>
 
         {/* Zone 2: Navigation Links */}
-        <nav className="hidden lg:flex items-center gap-8 text-[13px] tracking-[0.1em] uppercase font-medium text-[#77746F]">
+        <nav className="hidden lg:flex items-center gap-7 text-[13px] tracking-[0.1em] uppercase font-medium text-[#77746F] shrink-0">
           {navLinks.map((link) => (
             <button
               key={link.view}
@@ -74,7 +76,7 @@ export const Navbar: React.FC = () => {
                 setCurrentView(link.view);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`hover:text-[#242424] transition-colors py-1 relative cursor-pointer ${
+              className={`hover:text-[#242424] transition-colors py-1 relative cursor-pointer whitespace-nowrap shrink-0 ${
                 currentView === link.view ? 'text-[#242424] font-semibold' : ''
               }`}
             >
@@ -137,6 +139,17 @@ export const Navbar: React.FC = () => {
                   </div>
 
                   <div className="py-1">
+                    <button
+                      onClick={() => {
+                        setCurrentView('my-account');
+                        setRoleDropdownOpen(false);
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-[#F7F6F2] rounded flex items-center gap-2 text-[#242424] font-medium"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-[#A58A60]" />
+                      Minha Conta & Bibliotecas
+                    </button>
+
                     {currentUser.role === 'admin' ? (
                       <>
                         <button
@@ -285,6 +298,15 @@ export const Navbar: React.FC = () => {
                 <div className="text-xs text-[#77746F]">
                   Conectado como: <strong className="text-[#242424]">{currentUser.name}</strong> ({currentUser.role})
                 </div>
+                <button
+                  onClick={() => {
+                    setCurrentView('my-account');
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full py-2.5 text-xs tracking-wider uppercase border border-[#242424] text-[#242424] rounded text-center font-medium"
+                >
+                  Minha Conta & Bibliotecas
+                </button>
                 {currentUser.role === 'admin' ? (
                   <div className="space-y-2">
                     <button

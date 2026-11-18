@@ -14,7 +14,8 @@ import {
   Sparkles,
   Info,
   Camera,
-  Box
+  Box,
+  BookOpen
 } from 'lucide-react';
 import { formatBRL, formatDimensions } from '../../utils/calculations.ts';
 import { FurnitureViewer3D } from '../3d/FurnitureViewer3D.tsx';
@@ -36,6 +37,7 @@ export const ProductDetailView: React.FC = () => {
     projects,
     addProductToProjectRoom,
     createQuote,
+    openAddToLibraryModal,
     showToast
   } = useApp();
 
@@ -417,13 +419,23 @@ export const ProductDetailView: React.FC = () => {
                     </button>
                   </div>
 
-                  <button
-                    onClick={() => toggleFavorite(product.id)}
-                    className="w-full py-2.5 border border-[#D9D1C5] hover:border-[#242424] text-xs text-[#242424] rounded flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <Bookmark className={`w-3.5 h-3.5 ${favorite ? 'fill-[#A58A60] text-[#A58A60]' : ''}`} />
-                    <span>{favorite ? 'Salvo em Seus Favoritos' : 'Adicionar aos Favoritos'}</span>
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      onClick={() => openAddToLibraryModal(product.id)}
+                      className="w-full py-2.5 border border-[#A58A60] bg-[#F7F6F2] hover:bg-[#A58A60] hover:text-white text-xs uppercase tracking-wider font-medium text-[#242424] rounded flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>Adicionar à Biblioteca</span>
+                    </button>
+
+                    <button
+                      onClick={() => toggleFavorite(product.id)}
+                      className="w-full py-2.5 border border-[#D9D1C5] hover:border-[#242424] text-xs text-[#242424] rounded flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Bookmark className={`w-3.5 h-3.5 ${favorite ? 'fill-[#A58A60] text-[#A58A60]' : ''}`} />
+                      <span>{favorite ? 'Salvo em Favoritos' : 'Favoritar'}</span>
+                    </button>
+                  </div>
                 </>
               ) : (
                 <>
@@ -435,12 +447,20 @@ export const ProductDetailView: React.FC = () => {
                     Solicitar Informações
                   </button>
 
+                  <button
+                    onClick={() => openAddToLibraryModal(product.id)}
+                    className="w-full py-3 border border-[#D9D1C5] hover:border-[#A58A60] text-[#242424] text-xs uppercase tracking-wider font-medium rounded flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[#A58A60]" />
+                    <span>Adicionar à Minha Biblioteca</span>
+                  </button>
+
                   <div className="pt-1 text-center">
                     <button
                       onClick={() => setCurrentView('login')}
                       className="text-xs text-[#A58A60] hover:underline"
                     >
-                      Você é arquiteto? Entre na Área Profissional para consultar tabela e baixar arquivos 3D.
+                      Você é arquiteto ou vendedor? Entre para consultar tabela, baixar 3D e salvar em bibliotecas.
                     </button>
                   </div>
                 </>

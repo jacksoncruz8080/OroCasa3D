@@ -22,6 +22,10 @@ import { PortalQuotes } from './components/portal/PortalQuotes.tsx';
 import { QuoteDetailView } from './components/portal/QuoteDetailView.tsx';
 import { AdminPanel } from './components/admin/AdminPanel.tsx';
 import { SkpConverterView } from './components/admin/SkpConverterView.tsx';
+import { LibrariesExploreView } from './components/libraries/LibrariesExploreView.tsx';
+import { LibraryDetailView } from './components/libraries/LibraryDetailView.tsx';
+import { AddToLibraryModal } from './components/libraries/AddToLibraryModal.tsx';
+import { MyAccountView } from './components/account/MyAccountView.tsx';
 import { Check, Shield, UserCheck, X } from 'lucide-react';
 import { UserRole } from './types/index.ts';
 
@@ -51,6 +55,18 @@ const AppContent: React.FC = () => {
 
         {currentView === 'product-detail' && (
           <ProductDetailView />
+        )}
+
+        {currentView === 'libraries' && (
+          <LibrariesExploreView />
+        )}
+
+        {currentView === 'library-detail' && (
+          <LibraryDetailView />
+        )}
+
+        {currentView === 'my-account' && (
+          <MyAccountView />
         )}
 
         {currentView === 'about' && (
@@ -163,6 +179,9 @@ const AppContent: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Global Add To Library Modal */}
+      <AddToLibraryModal />
 
       {/* Elegant Toast Notifications */}
       {toastMessage && (

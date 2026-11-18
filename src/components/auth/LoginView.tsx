@@ -1,30 +1,65 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
-import { ArrowRight, Shield, Sparkles, Loader2, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import {
+  ArrowRight,
+  Shield,
+  Sparkles,
+  Loader2,
+  ArrowLeft,
+  Compass,
+  Briefcase,
+  UserPlus,
+} from 'lucide-react';
 import { OroCasaLogo } from '../common/OroCasaLogo.tsx';
+import { ProfessionalType } from '../../types/index.ts';
 
 export const LoginView: React.FC = () => {
-  const { 
-    switchDemoRole, 
-    setCurrentView, 
-    loginWithGoogle, 
-    loginWithCredentials, 
-    isAuthLoading, 
-    showToast 
+  const {
+    switchDemoRole,
+    setCurrentView,
+    loginWithGoogle,
+    startFirstAccessRegistration,
+    completeGoogleOnboarding,
+    pendingGoogleOnboarding,
+    setPendingGoogleOnboarding,
+    loginWithCredentials,
+    isAuthLoading,
+    showToast,
   } = useApp();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  React.useEffect(() => {
+  // Onboarding states
+  const [onbName, setOnbName] = useState('');
+  const [onbEmail, setOnbEmail] = useState('');
+  const [onbPhotoUrl, setOnbPhotoUrl] = useState('');
+  const [onbPhone, setOnbPhone] = useState('');
+  const [onbCompany, setOnbCompany] = useState('');
+  const [onbProfType, setOnbProfType] = useState<ProfessionalType | ''>('');
+  const [onbError, setOnbError] = useState<string | null>(null);
+
+  useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
 
-  const handleManualLogin = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (pendingGoogleOnboarding) {
+      setOnbName(pendingGoogleOnboarding.name || '');
+      setOnbEmail(pendingGoogleOnboarding.email || '');
+      setOnbPhotoUrl(pendingGoogleOnboarding.photoUrl || '');
+      setOnbPhone('');
+      setOnbCompany('');
+      setOnbProfType('');
+      setOnbError(null);
+    }
+  }, [pendingGoogleOnboarding]);
+
+  const handleManualLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
-    const result = loginWithCredentials(email, password);
+    const result = await loginWithCredentials(email, password);
     if (!result.success && result.message) {
       setErrorMessage(result.message);
     }
@@ -35,10 +70,213 @@ export const LoginView: React.FC = () => {
     await loginWithGoogle();
   };
 
+  const handleCompleteOnboarding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOnbError(null);
+    if (!onbProfType) {
+      setOnbError('Selecione obrigatoriamente seu tipo de perfil: Arquiteto ou Vendedor.');
+      return;
+    }
+
+    const res = await completeGoogleOnboarding({
+      onboardingToken: pendingGoogleOnboarding?.onboardingToken,
+      name: onbName.trim(),
+      email: onbEmail.trim(),
+      photoUrl: onbPhotoUrl.trim() || undefined,
+      professionalType: onbProfType,
+      phone: onbPhone.trim() || undefined,
+      company: onbCompany.trim() || undefined,
+    });
+    if (!res.success && res.error) {
+      setOnbError(res.error);
+    }
+  };
+
+  // First-access / Google OAuth onboarding view
+  if (pendingGoogleOnboarding) {
+    const isGoogleVerified = Boolean(pendingGoogleOnboarding.onboardingToken);
+
+    return (
+      <div className="py-16 lg:py-24 bg-[#F7F6F2] min-h-[90vh] flex items-center justify-center px-6">
+        <div className="max-w-lg w-full bg-white p-8 lg:p-10 rounded border border-[#D9D1C5]/70 shadow-xs space-y-6">
+          <button
+            type="button"
+            onClick={() => setPendingGoogleOnboarding(null)}
+            className="flex items-center gap-1.5 text-xs text-[#77746F] hover:text-[#242424] transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Voltar para Login</span>
+          </button>
+
+          <div className="space-y-2 border-b border-[#F7F6F2] pb-5">
+            <div className="text-[10px] tracking-[0.25em] uppercase text-[#A58A60] font-semibold">
+              {isGoogleVerified ? 'Conta Google Verificada' : 'Primeiro Acesso Profissional'}
+            </div>
+            <h1 className="font-serif text-3xl text-[#242424] font-normal tracking-tight">
+              Concluir Cadastro ORO CASA
+            </h1>
+            <p className="text-xs text-[#77746F] font-light leading-relaxed">
+              Informe seus dados e escolha seu perfil profissional para liberar sua área pessoal, bibliotecas de produtos e tabela comercial.
+            </p>
+          </div>
+
+          {onbPhotoUrl && (
+            <div className="flex items-center gap-3 p-3 bg-[#F7F6F2] rounded border border-[#D9D1C5]/60">
+              <img
+                src={onbPhotoUrl}
+                alt={onbName || 'Foto Google'}
+                referrerPolicy="no-referrer"
+                className="w-11 h-11 rounded-full object-cover border border-[#D9D1C5]"
+              />
+              <div className="text-xs">
+                <div className="font-medium text-[#242424]">Foto obtida da conta Google</div>
+                <div className="text-[11px] text-[#77746F]">Será exibida em suas bibliotecas públicas</div>
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={handleCompleteOnboarding} className="space-y-4 text-xs">
+            {onbError && (
+              <div className="p-3 bg-red-50 border border-red-200 text-red-800 text-[11px] rounded">
+                {onbError}
+              </div>
+            )}
+
+            <div>
+              <label className="block uppercase text-[#77746F] text-[10px] tracking-wider mb-1 font-medium">
+                Nome Completo *
+              </label>
+              <input
+                type="text"
+                required
+                value={onbName}
+                onChange={(e) => setOnbName(e.target.value)}
+                placeholder="Ex: Mariana Vasconcelos"
+                className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] focus:outline-none focus:border-[#A58A60]"
+              />
+            </div>
+
+            <div>
+              <label className="block uppercase text-[#77746F] text-[10px] tracking-wider mb-1 font-medium">
+                E-mail (Conta Google) *
+              </label>
+              <input
+                type="email"
+                required
+                readOnly={isGoogleVerified}
+                value={onbEmail}
+                onChange={(e) => setOnbEmail(e.target.value)}
+                placeholder="nome@gmail.com"
+                className={`w-full p-2.5 border border-[#D9D1C5] rounded text-[#242424] focus:outline-none focus:border-[#A58A60] ${
+                  isGoogleVerified ? 'bg-[#EFECE6] text-[#77746F]' : 'bg-[#F7F6F2]'
+                }`}
+              />
+            </div>
+
+            {/* Mandatory Professional Profile Type */}
+            <div className="space-y-2 pt-1">
+              <label className="block uppercase text-[#77746F] text-[10px] tracking-wider font-medium">
+                Tipo de Perfil Profissional *
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setOnbProfType('architect')}
+                  className={`p-3.5 rounded border text-left transition-colors cursor-pointer ${
+                    onbProfType === 'architect'
+                      ? 'border-[#A58A60] bg-[#F7F6F2] ring-1 ring-[#A58A60]'
+                      : 'border-[#D9D1C5] bg-white hover:border-[#242424]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-medium text-[#242424]">
+                    <Compass className="w-4 h-4 text-[#A58A60]" />
+                    <span>Arquiteto</span>
+                  </div>
+                  <p className="text-[11px] text-[#77746F] mt-1 font-light">
+                    Especificação, bibliotecas de projetos e ativos 3D.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setOnbProfType('seller')}
+                  className={`p-3.5 rounded border text-left transition-colors cursor-pointer ${
+                    onbProfType === 'seller'
+                      ? 'border-[#A58A60] bg-[#F7F6F2] ring-1 ring-[#A58A60]'
+                      : 'border-[#D9D1C5] bg-white hover:border-[#242424]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-medium text-[#242424]">
+                    <Briefcase className="w-4 h-4 text-[#A58A60]" />
+                    <span>Vendedor</span>
+                  </div>
+                  <p className="text-[11px] text-[#77746F] mt-1 font-light">
+                    Consultoria comercial, atendimento e curadorias.
+                  </p>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block uppercase text-[#77746F] text-[10px] tracking-wider mb-1 font-medium">
+                  Telefone (opcional)
+                </label>
+                <input
+                  type="tel"
+                  value={onbPhone}
+                  onChange={(e) => setOnbPhone(e.target.value)}
+                  placeholder="(65) 99999-9999"
+                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                />
+              </div>
+
+              <div>
+                <label className="block uppercase text-[#77746F] text-[10px] tracking-wider mb-1 font-medium">
+                  Escritório / Empresa (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={onbCompany}
+                  onChange={(e) => setOnbCompany(e.target.value)}
+                  placeholder="Estúdio ou loja"
+                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                />
+              </div>
+            </div>
+
+            {!isGoogleVerified && (
+              <div>
+                <label className="block uppercase text-[#77746F] text-[10px] tracking-wider mb-1 font-medium">
+                  URL da Foto de Perfil (opcional)
+                </label>
+                <input
+                  type="url"
+                  value={onbPhotoUrl}
+                  onChange={(e) => setOnbPhotoUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isAuthLoading}
+              className="w-full py-3 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {isAuthLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>Criar Conta e Acessar Minha Área</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="py-16 lg:py-24 bg-[#F7F6F2] min-h-[90vh] flex items-center justify-center px-6">
       <div className="max-w-md w-full bg-white p-8 lg:p-10 rounded border border-[#D9D1C5]/70 shadow-xs space-y-7">
-        
         {/* Back Link */}
         <button
           onClick={() => setCurrentView('home')}
@@ -60,11 +298,11 @@ export const LoginView: React.FC = () => {
             Acesso Profissional
           </h1>
           <p className="text-xs text-[#77746F] font-light leading-relaxed">
-            Ambiente exclusivo para arquitetos, designers de interiores e consultores autorizados.
+            Ambiente exclusivo para arquitetos, vendedores e especificadores criarem bibliotecas e consultarem a tabela ORO CASA.
           </p>
         </div>
 
-        {/* Real Google Sign-In Button */}
+        {/* Real Google Sign-In Button + First Access */}
         <div className="space-y-3">
           <button
             type="button"
@@ -95,6 +333,15 @@ export const LoginView: React.FC = () => {
               </svg>
             )}
             <span>Entrar com Conta Google</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => startFirstAccessRegistration()}
+            className="w-full py-2.5 px-4 bg-[#F7F6F2] hover:bg-[#EFECE6] text-[#242424] border border-[#D9D1C5]/80 rounded text-xs font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <UserPlus className="w-3.5 h-3.5 text-[#A58A60]" />
+            <span>Primeiro Acesso (Criar Conta Arquiteto ou Vendedor)</span>
           </button>
 
           <div className="flex items-center gap-3 py-1">
@@ -133,7 +380,7 @@ export const LoginView: React.FC = () => {
               </label>
               <button
                 type="button"
-                onClick={() => showToast('Para demonstração, qualquer senha é aceita nos e-mails cadastrados.')}
+                onClick={() => showToast('Para contas existentes de demonstração, informe o e-mail cadastrado.')}
                 className="text-[10px] text-[#A58A60] hover:underline"
               >
                 Esqueceu a senha?
@@ -151,7 +398,8 @@ export const LoginView: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full py-3 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded transition-colors cursor-pointer"
+            disabled={isAuthLoading}
+            className="w-full py-3 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded transition-colors cursor-pointer disabled:opacity-50"
           >
             Acessar Área Restrita
           </button>
@@ -174,7 +422,7 @@ export const LoginView: React.FC = () => {
             >
               <div>
                 <strong className="block font-medium">Camila Drummond</strong>
-                <span className="text-[10px] opacity-75">Arquiteta Especificadora (CAU Ativo · 3D & Orçamentos)</span>
+                <span className="text-[10px] opacity-75">Arquiteta Especificadora (Bibliotecas, 3D & Tabela)</span>
               </div>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
@@ -186,7 +434,7 @@ export const LoginView: React.FC = () => {
             >
               <div>
                 <strong className="block font-medium">Lucas Santoro</strong>
-                <span className="text-[10px] opacity-75">Consultor Comercial (Metas & Propostas Flagship)</span>
+                <span className="text-[10px] opacity-75">Vendedor / Consultor (Curadorias & Propostas)</span>
               </div>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
@@ -198,7 +446,7 @@ export const LoginView: React.FC = () => {
             >
               <div>
                 <strong className="block font-medium">Henrique Valente</strong>
-                <span className="text-[10px] text-[#D9D1C5]">Administrador Geral da Plataforma</span>
+                <span className="text-[10px] text-[#D9D1C5]">Administrador Oficial (Catálogo Exclusivo)</span>
               </div>
               <Shield className="w-3.5 h-3.5 text-[#A58A60]" />
             </button>
@@ -207,7 +455,7 @@ export const LoginView: React.FC = () => {
 
         {/* Register Architect Link */}
         <div className="pt-2 text-center space-y-2 border-t border-[#F7F6F2]">
-          <p className="text-xs text-[#77746F]">Ainda não possui credencial profissional?</p>
+          <p className="text-xs text-[#77746F]">Prefere solicitar credenciamento tradicional de escritório?</p>
           <button
             type="button"
             onClick={() => setCurrentView('register-architect')}

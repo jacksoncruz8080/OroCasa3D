@@ -4,6 +4,9 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { getDb } from './server/db.ts';
+import { createAuthMiddleware } from './server/auth.ts';
+import { registerApiRoutes } from './server/routes.ts';
 
 dotenv.config();
 
@@ -33,6 +36,7 @@ function ensureStorageDirs(): void {
 }
 
 ensureStorageDirs();
+const db = getDb(STORAGE_DIR);
 
 function collectRequestBody(req: Request, maxBytes: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -91,6 +95,10 @@ function sanitizeFilename(rawName: string, fallbackExt: string): string {
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
+  app.use(createAuthMiddleware(() => db));
+
+  // Register Auth, Google OAuth, Products RBAC, and Libraries API routes
+  registerApiRoutes(app, () => db);
 
   // Health check endpoint (useful for Render.com Health Check Path: /api/health)
   app.get('/api/health', (_req: Request, res: Response) => {

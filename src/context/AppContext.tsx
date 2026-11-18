@@ -1,47 +1,61 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { 
-  Product, 
-  CategoryInfo, 
-  Manufacturer, 
-  Project, 
-  Quote, 
-  UserProfile, 
-  UserRole, 
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import {
+  Product,
+  CategoryInfo,
+  Manufacturer,
+  Project,
+  Quote,
+  UserProfile,
+  UserRole,
   QuoteStatus,
-  OperationalSettings 
+  OperationalSettings,
+  Library,
+  LibraryVisibility,
+  ProfessionalType,
 } from '../types/index.ts';
-import { 
-  INITIAL_CATEGORIES, 
-  INITIAL_MANUFACTURERS, 
-  INITIAL_PRODUCTS, 
-  INITIAL_PROJECTS, 
-  INITIAL_QUOTES, 
-  INITIAL_USERS 
+import {
+  INITIAL_CATEGORIES,
+  INITIAL_MANUFACTURERS,
+  INITIAL_PRODUCTS,
+  INITIAL_PROJECTS,
+  INITIAL_QUOTES,
+  INITIAL_USERS,
 } from '../data/mockData.ts';
 import { calculateQuoteAggregate, generateProposalCode } from '../utils/calculations.ts';
-import { auth, googleAuthProvider, signInWithPopup, signOut, testFirestoreConnection } from '../lib/firebase.ts';
+import { apiClient, getStoredSessionToken } from '../lib/apiClient.ts';
 
-export type CurrentView = 
-  | 'home' 
-  | 'catalog' 
-  | 'product-detail' 
-  | 'about' 
-  | 'contact' 
-  | 'login' 
+export type CurrentView =
+  | 'home'
+  | 'catalog'
+  | 'product-detail'
+  | 'libraries'
+  | 'library-detail'
+  | 'my-account'
+  | 'about'
+  | 'contact'
+  | 'login'
   | 'register-architect'
-  | 'portal-dashboard' 
-  | 'portal-catalog' 
-  | 'portal-comparator' 
-  | 'portal-favorites' 
-  | 'portal-projects' 
+  | 'portal-dashboard'
+  | 'portal-catalog'
+  | 'portal-comparator'
+  | 'portal-favorites'
+  | 'portal-projects'
   | 'portal-project-detail'
-  | 'portal-quotes' 
+  | 'portal-quotes'
   | 'portal-quote-detail'
-  | 'admin-dashboard' 
-  | 'admin-products' 
-  | 'admin-users' 
+  | 'admin-dashboard'
+  | 'admin-products'
+  | 'admin-users'
   | 'admin-quotes'
   | 'admin-converter';
+
+export interface PendingGoogleOnboarding {
+  onboardingToken?: string;
+  name: string;
+  email: string;
+  photoUrl?: string;
+  isManualOrDemo?: boolean;
+}
 
 interface AppContextType {
   // Navigation
@@ -53,20 +67,38 @@ interface AppContextType {
   setSelectedProjectId: (id: string | null) => void;
   selectedQuoteId: string | null;
   setSelectedQuoteId: (id: string | null) => void;
+  selectedLibraryId: string | null;
+  selectedLibraryPreviewAsGuest: boolean;
+  setSelectedLibraryPreviewAsGuest: (v: boolean) => void;
   navigateToProduct: (id: string) => void;
   navigateToProject: (id: string) => void;
   navigateToQuote: (id: string) => void;
+  navigateToLibrary: (id: string, previewAsGuest?: boolean) => void;
 
   // Authentication & Users
   currentUser: UserProfile | null;
   setCurrentUser: (user: UserProfile | null) => void;
   users: UserProfile[];
   isAuthLoading: boolean;
+  pendingGoogleOnboarding: PendingGoogleOnboarding | null;
+  setPendingGoogleOnboarding: (data: PendingGoogleOnboarding | null) => void;
+  googleOAuthConfigured: boolean;
+  googleCallbackUrl: string;
   loginWithGoogle: () => Promise<void>;
-  loginWithCredentials: (email: string, password?: string) => { success: boolean; message?: string };
+  startFirstAccessRegistration: (preset?: { name?: string; email?: string; photoUrl?: string }) => void;
+  completeGoogleOnboarding: (payload: {
+    onboardingToken?: string;
+    name: string;
+    email: string;
+    photoUrl?: string;
+    professionalType: ProfessionalType;
+    phone?: string;
+    company?: string;
+  }) => Promise<{ success: boolean; error?: string }>;
+  loginWithCredentials: (email: string, password?: string) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
-  updateCurrentUser: (updates: Partial<UserProfile>) => void;
-  switchDemoRole: (role: UserRole) => void;
+  updateCurrentUser: (updates: Partial<UserProfile>) => Promise<void>;
+  switchDemoRole: (role: UserRole) => Promise<void>;
   registerArchitect: (data: Omit<UserProfile, 'id' | 'role' | 'status' | 'createdAt'>) => void;
   approveUser: (userId: string) => void;
   blockUser: (userId: string) => void;
@@ -77,11 +109,35 @@ interface AppContextType {
   products: Product[];
   categories: CategoryInfo[];
   manufacturers: Manufacturer[];
-  addProduct: (product: Omit<Product, 'id' | 'createdAt'>) => void;
-  updateProduct: (id: string, updates: Partial<Product>) => void;
-  deleteProduct: (id: string) => void;
-  togglePublishProduct: (id: string) => void;
-  bulkUpdatePrices: (percentage: number, categoryId?: string) => void;
+  addProduct: (product: Omit<Product, 'id' | 'createdAt'>) => Promise<void>;
+  updateProduct: (id: string, updates: Partial<Product>) => Promise<void>;
+  deleteProduct: (id: string) => Promise<void>;
+  togglePublishProduct: (id: string) => Promise<void>;
+  bulkUpdatePrices: (percentage: number, categoryId?: string) => Promise<void>;
+
+  // Personal & Public Libraries
+  publicLibraries: Library[];
+  myLibraries: Library[];
+  isLibrariesLoading: boolean;
+  refreshPublicLibraries: (params?: { q?: string; professionalType?: 'all' | ProfessionalType }) => Promise<void>;
+  refreshMyLibraries: () => Promise<void>;
+  createLibrary: (payload: {
+    name: string;
+    description: string;
+    coverImage: string;
+    visibility: LibraryVisibility;
+  }) => Promise<Library | null>;
+  updateLibrary: (
+    id: string,
+    updates: Partial<{ name: string; description: string; coverImage: string; visibility: LibraryVisibility }>
+  ) => Promise<Library | null>;
+  deleteLibrary: (id: string) => Promise<boolean>;
+  addProductToLibrary: (libraryId: string, productId: string) => Promise<Library | null>;
+  removeProductFromLibrary: (libraryId: string, productId: string) => Promise<Library | null>;
+  reorderLibraryProducts: (libraryId: string, productIds: string[]) => Promise<Library | null>;
+  addToLibraryModalProductId: string | null;
+  openAddToLibraryModal: (productId: string) => void;
+  closeAddToLibraryModal: () => void;
 
   // Taxonomies & Partners
   addCategory: (cat: CategoryInfo) => void;
@@ -96,12 +152,12 @@ interface AppContextType {
   updateOperationalSettings: (updates: Partial<OperationalSettings>) => void;
 
   // Favorites
-  favorites: string[]; // product IDs
+  favorites: string[];
   toggleFavorite: (productId: string) => void;
   isFavorite: (productId: string) => boolean;
 
   // Comparator
-  comparatorIds: string[]; // up to 4 product IDs
+  comparatorIds: string[];
   addToComparator: (productId: string) => { success: boolean; message: string };
   removeFromComparator: (productId: string) => void;
   clearComparator: () => void;
@@ -134,22 +190,33 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Navigation states
-  const [currentView, setCurrentView] = useState<CurrentView>('home');
+  const [currentView, setCurrentView] = useState<CurrentView>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('library')) return 'library-detail';
+    } catch {
+      // ignore
+    }
+    return 'home';
+  });
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedQuoteId, setSelectedQuoteId] = useState<string | null>(null);
-
-  // Entities states with initial data loaded
-  const [products, setProducts] = useState<Product[]>(() => {
-    const saved = localStorage.getItem('oro_casa_products');
-    return saved ? JSON.parse(saved) : INITIAL_PRODUCTS;
+  const [selectedLibraryId, setSelectedLibraryId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('library');
+    } catch {
+      return null;
+    }
   });
+  const [selectedLibraryPreviewAsGuest, setSelectedLibraryPreviewAsGuest] = useState(false);
 
+  // Entities states
+  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
   const [categories, setCategories] = useState<CategoryInfo[]>(() => {
     const saved = localStorage.getItem('oro_casa_categories');
     return saved ? JSON.parse(saved) : INITIAL_CATEGORIES;
   });
-
   const [manufacturers, setManufacturers] = useState<Manufacturer[]>(() => {
     const saved = localStorage.getItem('oro_casa_manufacturers');
     return saved ? JSON.parse(saved) : INITIAL_MANUFACTURERS;
@@ -187,19 +254,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saved ? JSON.parse(saved) : INITIAL_USERS;
   });
 
-  // Default demo user: Architect Camila Drummond
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
-    const saved = localStorage.getItem('oro_casa_currentUser');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        return null;
-      }
-    }
-    // Default to Guest or Architect
-    return null; // Visitors start as guest
-  });
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [pendingGoogleOnboarding, setPendingGoogleOnboarding] = useState<PendingGoogleOnboarding | null>(null);
+  const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState<boolean>(false);
+  const [googleCallbackUrl, setGoogleCallbackUrl] = useState<string>('');
+
+  // Libraries state
+  const [publicLibraries, setPublicLibraries] = useState<Library[]>([]);
+  const [myLibraries, setMyLibraries] = useState<Library[]>([]);
+  const [isLibrariesLoading, setIsLibrariesLoading] = useState<boolean>(false);
+  const [addToLibraryModalProductId, setAddToLibraryModalProductId] = useState<string | null>(null);
+  const [pendingLibraryProductId, setPendingLibraryProductId] = useState<string | null>(null);
 
   const [favorites, setFavorites] = useState<string[]>(() => {
     const saved = localStorage.getItem('oro_casa_favorites');
@@ -224,15 +289,93 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(false);
 
-  useEffect(() => {
-    testFirestoreConnection().catch(() => {});
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage(null);
+    }, 3500);
   }, []);
 
-  // Persistence to local storage for realistic demo experience
-  useEffect(() => {
-    localStorage.setItem('oro_casa_products', JSON.stringify(products));
-  }, [products]);
+  const refreshProducts = useCallback(async () => {
+    try {
+      const res = await apiClient.getProducts();
+      if (Array.isArray(res.products)) {
+        setProducts(res.products);
+      }
+    } catch {
+      // keep fallback products if backend unreachable
+    }
+  }, []);
 
+  const refreshPublicLibraries = useCallback(
+    async (params?: { q?: string; professionalType?: 'all' | ProfessionalType }) => {
+      setIsLibrariesLoading(true);
+      try {
+        const res = await apiClient.getPublicLibraries(params);
+        setPublicLibraries(res.libraries || []);
+      } catch {
+        // ignore
+      } finally {
+        setIsLibrariesLoading(false);
+      }
+    },
+    []
+  );
+
+  const refreshMyLibraries = useCallback(async () => {
+    if (!getStoredSessionToken() && !currentUser) {
+      setMyLibraries([]);
+      return;
+    }
+    try {
+      const res = await apiClient.getMyLibraries();
+      setMyLibraries(res.libraries || []);
+    } catch {
+      setMyLibraries([]);
+    }
+  }, [currentUser]);
+
+  // Hydrate auth session, Google OAuth status, products, and public libraries on mount
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const [meRes, statusRes] = await Promise.all([
+          apiClient.getMe().catch(() => ({ user: null })),
+          apiClient.getGoogleAuthStatus().catch(() => ({ configured: false, callbackUrl: `${window.location.origin}/auth/callback` })),
+        ]);
+        if (!mounted) return;
+        setGoogleOAuthConfigured(Boolean(statusRes.configured));
+        setGoogleCallbackUrl(statusRes.callbackUrl || `${window.location.origin}/auth/callback`);
+        if (meRes.user) {
+          setCurrentUser(meRes.user);
+        }
+      } finally {
+        if (mounted) {
+          refreshProducts();
+          refreshPublicLibraries();
+        }
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [refreshProducts, refreshPublicLibraries]);
+
+  // Whenever currentUser changes, refresh products (prices visibility) & personal libraries
+  useEffect(() => {
+    refreshProducts();
+    if (currentUser) {
+      apiClient
+        .getMyLibraries()
+        .then((res) => setMyLibraries(res.libraries || []))
+        .catch(() => setMyLibraries([]));
+    } else {
+      setMyLibraries([]);
+    }
+  }, [currentUser?.id, refreshProducts]);
+
+  // Persistence for auxiliary local data
   useEffect(() => {
     localStorage.setItem('oro_casa_categories', JSON.stringify(categories));
   }, [categories]);
@@ -250,14 +393,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [users]);
 
   useEffect(() => {
-    if (currentUser) {
-      localStorage.setItem('oro_casa_currentUser', JSON.stringify(currentUser));
-    } else {
-      localStorage.removeItem('oro_casa_currentUser');
-    }
-  }, [currentUser]);
-
-  useEffect(() => {
     localStorage.setItem('oro_casa_favorites', JSON.stringify(favorites));
   }, [favorites]);
 
@@ -273,12 +408,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('oro_casa_quotes', JSON.stringify(quotes));
   }, [quotes]);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3500);
-  };
+  // Listen for Google OAuth popup postMessage
+  useEffect(() => {
+    const handleOAuthMessage = async (event: MessageEvent) => {
+      const data = event.data as {
+        type?: string;
+        needsOnboarding?: boolean;
+        token?: string;
+        user?: UserProfile;
+        onboardingToken?: string;
+        googleProfile?: { name: string; email: string; photoUrl?: string };
+        error?: string;
+      };
+      if (!data || !data.type) return;
+
+      if (data.type === 'ORO_GOOGLE_AUTH_ERROR') {
+        setIsAuthLoading(false);
+        showToast(data.error || 'Falha ao autenticar com Google.');
+        return;
+      }
+
+      if (data.type === 'ORO_GOOGLE_AUTH_SUCCESS') {
+        setIsAuthLoading(false);
+        if (data.needsOnboarding && data.googleProfile) {
+          setPendingGoogleOnboarding({
+            onboardingToken: data.onboardingToken,
+            name: data.googleProfile.name,
+            email: data.googleProfile.email,
+            photoUrl: data.googleProfile.photoUrl,
+          });
+          setCurrentView('login');
+          showToast('Conta Google verificada! Escolha seu perfil profissional para finalizar.');
+        } else if (data.user) {
+          if (data.token) {
+            const { setStoredSessionToken } = await import('../lib/apiClient.ts');
+            setStoredSessionToken(data.token);
+          }
+          setCurrentUser(data.user);
+          setPendingGoogleOnboarding(null);
+          if (pendingLibraryProductId) {
+            setAddToLibraryModalProductId(pendingLibraryProductId);
+            setPendingLibraryProductId(null);
+            setCurrentView('product-detail');
+          } else if (data.user.role === 'admin') {
+            setCurrentView('admin-dashboard');
+          } else {
+            setCurrentView('my-account');
+          }
+          showToast(`Bem-vindo(a), ${data.user.name}!`);
+        }
+      }
+    };
+
+    window.addEventListener('message', handleOAuthMessage);
+    return () => window.removeEventListener('message', handleOAuthMessage);
+  }, [pendingLibraryProductId, showToast]);
 
   const navigateToProduct = (id: string) => {
     setSelectedProductId(id);
@@ -298,133 +482,189 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Login with Google Auth popup
+  const navigateToLibrary = (id: string, previewAsGuest = false) => {
+    setSelectedLibraryId(id);
+    setSelectedLibraryPreviewAsGuest(previewAsGuest);
+    setCurrentView('library-detail');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Google OAuth popup flow
   const loginWithGoogle = async () => {
     setIsAuthLoading(true);
     try {
-      const result = await signInWithPopup(auth, googleAuthProvider);
-      const email = result.user.email || '';
-      const displayName = result.user.displayName || email.split('@')[0] || 'Arquiteto';
-      const photoURL = result.user.photoURL || undefined;
+      const res = await apiClient.getGoogleAuthUrl();
+      if (!res.configured || !res.url) {
+        setIsAuthLoading(false);
+        setPendingGoogleOnboarding({
+          name: '',
+          email: '',
+          photoUrl: '',
+          isManualOrDemo: true,
+        });
+        showToast('Credenciais Google OAuth ainda não configuradas. Preencha seu primeiro cadastro abaixo.');
+        return;
+      }
 
-      const existingUser = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
-      if (existingUser) {
-        if (existingUser.status === 'blocked') {
-          showToast('Acesso bloqueado pela administração ORO CASA.');
-          setIsAuthLoading(false);
-          return;
-        }
-        setCurrentUser(existingUser);
-        if (existingUser.role === 'admin') {
-          setCurrentView('admin-dashboard');
-        } else {
-          setCurrentView('portal-dashboard');
-        }
-        showToast(`Bem-vindo de volta, ${existingUser.name}!`);
+      const popup = window.open(res.url, 'oro_google_oauth', 'width=540,height=660');
+      if (!popup) {
+        setIsAuthLoading(false);
+        showToast('Permita pop-ups no navegador para concluir a autenticação Google.');
+      }
+    } catch (err: unknown) {
+      setIsAuthLoading(false);
+      showToast(err instanceof Error ? err.message : 'Erro ao iniciar autenticação Google.');
+    }
+  };
+
+  const startFirstAccessRegistration = (preset?: { name?: string; email?: string; photoUrl?: string }) => {
+    setPendingGoogleOnboarding({
+      name: preset?.name || '',
+      email: preset?.email || '',
+      photoUrl: preset?.photoUrl || '',
+      isManualOrDemo: true,
+    });
+    setCurrentView('login');
+  };
+
+  const completeGoogleOnboarding = async (payload: {
+    onboardingToken?: string;
+    name: string;
+    email: string;
+    photoUrl?: string;
+    professionalType: ProfessionalType;
+    phone?: string;
+    company?: string;
+  }) => {
+    setIsAuthLoading(true);
+    try {
+      const res = await apiClient.completeOnboarding(payload);
+      setCurrentUser(res.user);
+      setPendingGoogleOnboarding(null);
+      setUsers((prev) => {
+        const exists = prev.some((u) => u.id === res.user.id || u.email.toLowerCase() === res.user.email.toLowerCase());
+        return exists ? prev.map((u) => (u.email.toLowerCase() === res.user.email.toLowerCase() ? res.user : u)) : [res.user, ...prev];
+      });
+
+      if (pendingLibraryProductId) {
+        const targetProdId = pendingLibraryProductId;
+        setPendingLibraryProductId(null);
+        setSelectedProductId(targetProdId);
+        setCurrentView('product-detail');
+        setAddToLibraryModalProductId(targetProdId);
       } else {
-        const isAdminEmail = email.toLowerCase() === 'jacksontesteapi@gmail.com';
-        const newUser: UserProfile = {
-          id: result.user.uid,
-          name: displayName,
-          email: email,
-          phone: result.user.phoneNumber || '',
-          role: isAdminEmail ? 'admin' : 'architect',
-          status: 'active',
-          company: isAdminEmail ? 'ORO CASA Matriz' : 'Studio de Arquitetura & Design',
-          caurcau: isAdminEmail ? undefined : 'CAU em Verificação',
-          avatarUrl: photoURL,
-          createdAt: new Date().toISOString(),
-        };
-        setUsers((prev) => [newUser, ...prev]);
-        setCurrentUser(newUser);
-        if (newUser.role === 'admin') {
-          setCurrentView('admin-dashboard');
-        } else {
-          setCurrentView('portal-dashboard');
-        }
-        showToast(`Conectado via Google como ${displayName}`);
+        setCurrentView('my-account');
       }
-    } catch (err: any) {
-      console.warn('Google Sign-in warning/error:', err);
-      if (err?.code !== 'auth/popup-closed-by-user') {
-        showToast('Não foi possível conectar com o Google no momento. Utilize o acesso por credenciais ou demonstração.');
-      }
+      showToast(`Conta criada com sucesso! Bem-vindo(a), ${res.user.name}.`);
+      return { success: true };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Não foi possível concluir o cadastro.';
+      return { success: false, error: message };
     } finally {
       setIsAuthLoading(false);
     }
   };
 
-  // Login with email and password
-  const loginWithCredentials = (email: string, _password?: string) => {
-    const found = users.find((u) => u.email.toLowerCase() === email.toLowerCase().trim());
-    if (!found) {
-      return { success: false, message: 'E-mail não localizado na base credenciada.' };
+  const loginWithCredentials = async (email: string, _password?: string) => {
+    setIsAuthLoading(true);
+    try {
+      const res = await apiClient.loginWithEmail(email);
+      setCurrentUser(res.user);
+      setPendingGoogleOnboarding(null);
+
+      if (pendingLibraryProductId) {
+        const targetProdId = pendingLibraryProductId;
+        setPendingLibraryProductId(null);
+        setSelectedProductId(targetProdId);
+        setCurrentView('product-detail');
+        setAddToLibraryModalProductId(targetProdId);
+      } else if (res.user.role === 'admin') {
+        setCurrentView('admin-dashboard');
+      } else {
+        setCurrentView('my-account');
+      }
+      showToast(`Acesso concedido: ${res.user.name}`);
+      return { success: true };
+    } catch (err: unknown) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'E-mail não localizado.',
+      };
+    } finally {
+      setIsAuthLoading(false);
     }
-    if (found.status === 'blocked') {
-      return { success: false, message: 'Acesso bloqueado pela administração da ORO CASA.' };
-    }
-    if (found.status === 'pending_approval') {
-      return { success: false, message: 'Cadastro em análise pelo setor de credenciamento. Retorno em até 24h.' };
-    }
-    setCurrentUser(found);
-    if (found.role === 'admin') {
-      setCurrentView('admin-dashboard');
-    } else {
-      setCurrentView('portal-dashboard');
-    }
-    showToast(`Acesso concedido: ${found.name}`);
-    return { success: true };
   };
 
-  // Sign out
   const logout = async () => {
-    try {
-      await signOut(auth);
-    } catch (e) {
-      console.warn('SignOut warning:', e);
-    }
+    await apiClient.logout();
     setCurrentUser(null);
+    setPendingGoogleOnboarding(null);
+    setPendingLibraryProductId(null);
+    setMyLibraries([]);
     setCurrentView('home');
     showToast('Sessão profissional encerrada.');
   };
 
-  // Update current user details
-  const updateCurrentUser = (updates: Partial<UserProfile>) => {
+  const updateCurrentUser = async (updates: Partial<UserProfile>) => {
     if (!currentUser) return;
-    const updated = { ...currentUser, ...updates };
-    setCurrentUser(updated);
-    setUsers((prev) => prev.map((u) => (u.id === currentUser.id ? updated : u)));
-    showToast('Dados cadastrais atualizados com sucesso.');
+    try {
+      const res = await apiClient.updateMe({
+        name: updates.name,
+        phone: updates.phone,
+        professionalType: updates.professionalType,
+        company: updates.company,
+        caurcau: updates.caurcau,
+        city: updates.city,
+        state: updates.state,
+        photoUrl: updates.avatarUrl,
+      });
+      setCurrentUser(res.user);
+      setUsers((prev) => prev.map((u) => (u.id === res.user.id ? res.user : u)));
+      refreshPublicLibraries();
+      showToast('Dados cadastrais atualizados com sucesso.');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao atualizar perfil.');
+    }
   };
 
-  // Switch demo persona
-  const switchDemoRole = (role: UserRole) => {
-    if (role === 'guest') {
-      setCurrentUser(null);
-      setCurrentView('home');
-      showToast('Visualizando como Visitante Público');
-      return;
-    }
+  const switchDemoRole = async (role: UserRole) => {
+    setIsAuthLoading(true);
+    try {
+      const res = await apiClient.switchDemoRole(role);
+      setCurrentUser(res.user);
+      setPendingGoogleOnboarding(null);
 
-    const matching = users.find((u) => u.role === role && u.status === 'active');
-    if (matching) {
-      setCurrentUser(matching);
-      if (role === 'admin') {
+      if (!res.user) {
+        setCurrentView('home');
+        showToast('Visualizando como Visitante Público');
+      } else if (pendingLibraryProductId) {
+        const targetProdId = pendingLibraryProductId;
+        setPendingLibraryProductId(null);
+        setSelectedProductId(targetProdId);
+        setCurrentView('product-detail');
+        setAddToLibraryModalProductId(targetProdId);
+      } else if (res.user.role === 'admin') {
         setCurrentView('admin-dashboard');
-        showToast(`Acesso concedido: ${matching.name} (Administrador)`);
+        showToast(`Acesso concedido: ${res.user.name} (Administrador)`);
       } else {
-        setCurrentView('portal-dashboard');
-        showToast(`Conectado como: ${matching.name} (${role === 'architect' ? 'Arquiteto' : 'Vendedor'})`);
+        setCurrentView('my-account');
+        showToast(
+          `Conectado como: ${res.user.name} (${res.user.professionalType === 'seller' ? 'Vendedor' : 'Arquiteto'})`
+        );
       }
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao alternar perfil de demonstração.');
+    } finally {
+      setIsAuthLoading(false);
     }
   };
 
-  // Register architect
   const registerArchitect = (data: Omit<UserProfile, 'id' | 'role' | 'status' | 'createdAt'>) => {
     const newUser: UserProfile = {
       ...data,
       id: `usr-arq-${Date.now()}`,
       role: 'architect',
+      professionalType: 'architect',
       status: 'pending_approval',
       createdAt: new Date().toISOString(),
     };
@@ -433,16 +673,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const approveUser = (userId: string) => {
-    setUsers((prev) =>
-      prev.map((u) => (u.id === userId ? { ...u, status: 'active' } : u))
-    );
+    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, status: 'active' } : u)));
     showToast('Usuário aprovado com sucesso.');
   };
 
   const blockUser = (userId: string) => {
-    setUsers((prev) =>
-      prev.map((u) => (u.id === userId ? { ...u, status: 'blocked' } : u))
-    );
+    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, status: 'blocked' } : u)));
     showToast('Usuário bloqueado.');
   };
 
@@ -457,59 +693,177 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateUserRole = (userId: string, role: UserRole) => {
-    setUsers((prev) =>
-      prev.map((u) => (u.id === userId ? { ...u, role } : u))
-    );
+    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role } : u)));
     if (currentUser?.id === userId) {
-      setCurrentUser((prev) => prev ? { ...prev, role } : null);
+      setCurrentUser((prev) => (prev ? { ...prev, role } : null));
     }
     showToast(`Papel do usuário atualizado para "${role}".`);
   };
 
-  // Product CRUD
-  const addProduct = (productData: Omit<Product, 'id' | 'createdAt'>) => {
-    const newProduct: Product = {
-      ...productData,
-      id: `prod-${Date.now()}`,
-      createdAt: new Date().toISOString(),
-    };
-    setProducts((prev) => [newProduct, ...prev]);
-    showToast(`Produto "${newProduct.name}" cadastrado com sucesso.`);
+  // Official Product CRUD (Admin-exclusive on backend)
+  const addProduct = async (productData: Omit<Product, 'id' | 'createdAt'>) => {
+    if (currentUser?.role !== 'admin') {
+      showToast('Acesso negado: apenas administradores podem cadastrar produtos oficiais.');
+      return;
+    }
+    try {
+      const res = await apiClient.createProduct(productData);
+      setProducts((prev) => [res.product, ...prev]);
+      showToast(`Produto "${res.product.name}" cadastrado com sucesso.`);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao cadastrar produto.');
+    }
   };
 
-  const updateProduct = (id: string, updates: Partial<Product>) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, ...updates } : p))
-    );
-    showToast('Produto atualizado com sucesso.');
+  const updateProduct = async (id: string, updates: Partial<Product>) => {
+    if (currentUser?.role !== 'admin') {
+      showToast('Acesso negado: apenas administradores podem editar produtos oficiais.');
+      return;
+    }
+    try {
+      const res = await apiClient.updateProduct(id, updates);
+      setProducts((prev) => prev.map((p) => (p.id === id ? res.product : p)));
+      showToast('Produto atualizado com sucesso.');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao atualizar produto.');
+    }
   };
 
-  const deleteProduct = (id: string) => {
-    setProducts((prev) => prev.filter((p) => p.id !== id));
-    showToast('Produto removido do catálogo.');
+  const deleteProduct = async (id: string) => {
+    if (currentUser?.role !== 'admin') {
+      showToast('Acesso negado: apenas administradores podem excluir produtos oficiais.');
+      return;
+    }
+    try {
+      await apiClient.deleteProduct(id);
+      setProducts((prev) => prev.filter((p) => p.id !== id));
+      refreshPublicLibraries();
+      refreshMyLibraries();
+      showToast('Produto removido do catálogo.');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao excluir produto.');
+    }
   };
 
-  const togglePublishProduct = (id: string) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, published: !p.published } : p))
-    );
-    showToast('Status de publicação alterado.');
+  const togglePublishProduct = async (id: string) => {
+    const target = products.find((p) => p.id === id);
+    if (!target) return;
+    await updateProduct(id, { published: !target.published });
   };
 
-  const bulkUpdatePrices = (percentage: number, categoryId?: string) => {
+  const bulkUpdatePrices = async (percentage: number, categoryId?: string) => {
+    if (currentUser?.role !== 'admin') {
+      showToast('Acesso negado: apenas administradores podem reajustar preços.');
+      return;
+    }
     if (percentage === 0) return;
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (categoryId && categoryId !== 'all' && p.category !== categoryId) {
-          return p;
-        }
-        const factor = 1 + percentage / 100;
-        const newPrice = Math.max(100, Math.round(p.price * factor));
-        return { ...p, price: newPrice };
-      })
-    );
-    const scope = categoryId && categoryId !== 'all' ? 'na categoria selecionada' : 'em todo o catálogo';
-    showToast(`Reajuste de ${percentage > 0 ? '+' : ''}${percentage}% aplicado com sucesso ${scope}.`);
+    try {
+      await apiClient.bulkUpdatePrices(percentage, categoryId);
+      await refreshProducts();
+      const scope = categoryId && categoryId !== 'all' ? 'na categoria selecionada' : 'em todo o catálogo';
+      showToast(`Reajuste de ${percentage > 0 ? '+' : ''}${percentage}% aplicado com sucesso ${scope}.`);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao reajustar preços.');
+    }
+  };
+
+  // Libraries CRUD & Membership
+  const createLibrary = async (payload: {
+    name: string;
+    description: string;
+    coverImage: string;
+    visibility: LibraryVisibility;
+  }): Promise<Library | null> => {
+    try {
+      const res = await apiClient.createLibrary(payload);
+      setMyLibraries((prev) => [res.library, ...prev]);
+      refreshPublicLibraries();
+      showToast(`Biblioteca "${res.library.name}" criada com sucesso!`);
+      return res.library;
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao criar biblioteca.');
+      return null;
+    }
+  };
+
+  const updateLibrary = async (
+    id: string,
+    updates: Partial<{ name: string; description: string; coverImage: string; visibility: LibraryVisibility }>
+  ): Promise<Library | null> => {
+    try {
+      const res = await apiClient.updateLibrary(id, updates);
+      setMyLibraries((prev) => prev.map((l) => (l.id === id ? res.library : l)));
+      refreshPublicLibraries();
+      showToast('Biblioteca atualizada.');
+      return res.library;
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao atualizar biblioteca.');
+      return null;
+    }
+  };
+
+  const deleteLibrary = async (id: string): Promise<boolean> => {
+    try {
+      await apiClient.deleteLibrary(id);
+      setMyLibraries((prev) => prev.filter((l) => l.id !== id));
+      refreshPublicLibraries();
+      showToast('Biblioteca excluída.');
+      return true;
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao excluir biblioteca.');
+      return false;
+    }
+  };
+
+  const addProductToLibrary = async (libraryId: string, productId: string): Promise<Library | null> => {
+    try {
+      const res = await apiClient.addProductToLibrary(libraryId, productId);
+      setMyLibraries((prev) => prev.map((l) => (l.id === libraryId ? res.library : l)));
+      refreshPublicLibraries();
+      showToast(`Peça adicionada à biblioteca "${res.library.name}".`);
+      return res.library;
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao adicionar produto à biblioteca.');
+      return null;
+    }
+  };
+
+  const removeProductFromLibrary = async (libraryId: string, productId: string): Promise<Library | null> => {
+    try {
+      const res = await apiClient.removeProductFromLibrary(libraryId, productId);
+      setMyLibraries((prev) => prev.map((l) => (l.id === libraryId ? res.library : l)));
+      refreshPublicLibraries();
+      showToast('Peça removida da biblioteca.');
+      return res.library;
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao remover produto da biblioteca.');
+      return null;
+    }
+  };
+
+  const reorderLibraryProducts = async (libraryId: string, productIds: string[]): Promise<Library | null> => {
+    try {
+      const res = await apiClient.reorderLibraryProducts(libraryId, productIds);
+      setMyLibraries((prev) => prev.map((l) => (l.id === libraryId ? res.library : l)));
+      return res.library;
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao reordenar peças.');
+      return null;
+    }
+  };
+
+  const openAddToLibraryModal = (productId: string) => {
+    if (!currentUser) {
+      setPendingLibraryProductId(productId);
+      setCurrentView('login');
+      showToast('Entre ou faça seu cadastro para adicionar peças às suas bibliotecas pessoais.');
+      return;
+    }
+    setAddToLibraryModalProductId(productId);
+  };
+
+  const closeAddToLibraryModal = () => {
+    setAddToLibraryModalProductId(null);
   };
 
   // Taxonomies CRUD
@@ -519,9 +873,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateCategory = (id: string, updates: Partial<CategoryInfo>) => {
-    setCategories((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...updates } : c))
-    );
+    setCategories((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)));
     showToast('Categoria atualizada com sucesso.');
   };
 
@@ -537,9 +889,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateManufacturer = (id: string, updates: Partial<Manufacturer>) => {
-    setManufacturers((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, ...updates } : m))
-    );
+    setManufacturers((prev) => prev.map((m) => (m.id === id ? { ...m, ...updates } : m)));
     showToast('Fabricante parceiro atualizado.');
   };
 
@@ -556,6 +906,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Favorites
   const toggleFavorite = (productId: string) => {
+    if (!currentUser) {
+      setPendingLibraryProductId(productId);
+      setCurrentView('login');
+      showToast('Entre ou cadastre-se para favoritar peças do catálogo.');
+      return;
+    }
     setFavorites((prev) => {
       if (prev.includes(productId)) {
         showToast('Removido dos favoritos.');
@@ -571,6 +927,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Comparator
   const addToComparator = (productId: string): { success: boolean; message: string } => {
+    if (!currentUser) {
+      setCurrentView('login');
+      showToast('Entre ou cadastre-se para comparar especificações.');
+      return { success: false, message: 'Autenticação necessária.' };
+    }
     if (comparatorIds.includes(productId)) {
       return { success: false, message: 'Produto já está no comparador.' };
     }
@@ -616,9 +977,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateProject = (id: string, updates: Partial<Project>) => {
     setProjects((prev) =>
-      prev.map((proj) =>
-        proj.id === id ? { ...proj, ...updates, updatedAt: new Date().toISOString() } : proj
-      )
+      prev.map((proj) => (proj.id === id ? { ...proj, ...updates, updatedAt: new Date().toISOString() } : proj))
     );
     showToast('Projeto atualizado.');
   };
@@ -650,10 +1009,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               finishSelected,
               notes,
             };
-            return {
-              ...room,
-              items: [...room.items, newItem],
-            };
+            return { ...room, items: [...room.items, newItem] };
           }),
         };
       })
@@ -670,10 +1026,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           updatedAt: new Date().toISOString(),
           rooms: proj.rooms.map((room) => {
             if (room.id !== roomId) return room;
-            return {
-              ...room,
-              items: room.items.filter((i) => i.id !== itemId),
-            };
+            return { ...room, items: room.items.filter((i) => i.id !== itemId) };
           }),
         };
       })
@@ -686,16 +1039,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProjects((prev) =>
       prev.map((proj) => {
         if (proj.id !== projectId) return proj;
-        const newRoom = {
-          id: `room-${Date.now()}`,
-          name: roomName.trim(),
-          items: [],
-        };
-        return {
-          ...proj,
-          updatedAt: new Date().toISOString(),
-          rooms: [...proj.rooms, newRoom],
-        };
+        const newRoom = { id: `room-${Date.now()}`, name: roomName.trim(), items: [] };
+        return { ...proj, updatedAt: new Date().toISOString(), rooms: [...proj.rooms, newRoom] };
       })
     );
     showToast(`Ambiente "${roomName}" adicionado ao projeto.`);
@@ -709,11 +1054,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast('O projeto deve ter ao menos um ambiente.');
           return proj;
         }
-        return {
-          ...proj,
-          updatedAt: new Date().toISOString(),
-          rooms: proj.rooms.filter((r) => r.id !== roomId),
-        };
+        return { ...proj, updatedAt: new Date().toISOString(), rooms: proj.rooms.filter((r) => r.id !== roomId) };
       })
     );
     showToast('Ambiente removido.');
@@ -846,15 +1187,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSelectedProjectId,
         selectedQuoteId,
         setSelectedQuoteId,
+        selectedLibraryId,
+        selectedLibraryPreviewAsGuest,
+        setSelectedLibraryPreviewAsGuest,
         navigateToProduct,
         navigateToProject,
         navigateToQuote,
+        navigateToLibrary,
 
         currentUser,
         setCurrentUser,
         users,
         isAuthLoading,
+        pendingGoogleOnboarding,
+        setPendingGoogleOnboarding,
+        googleOAuthConfigured,
+        googleCallbackUrl,
         loginWithGoogle,
+        startFirstAccessRegistration,
+        completeGoogleOnboarding,
         loginWithCredentials,
         logout,
         updateCurrentUser,
@@ -873,6 +1224,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteProduct,
         togglePublishProduct,
         bulkUpdatePrices,
+
+        publicLibraries,
+        myLibraries,
+        isLibrariesLoading,
+        refreshPublicLibraries,
+        refreshMyLibraries,
+        createLibrary,
+        updateLibrary,
+        deleteLibrary,
+        addProductToLibrary,
+        removeProductFromLibrary,
+        reorderLibraryProducts,
+        addToLibraryModalProductId,
+        openAddToLibraryModal,
+        closeAddToLibraryModal,
 
         addCategory,
         updateCategory,

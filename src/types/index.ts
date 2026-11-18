@@ -1,4 +1,7 @@
 export type UserRole = 'guest' | 'architect' | 'sales' | 'admin';
+export type ProfessionalType = 'architect' | 'seller';
+export type SystemRole = 'user' | 'admin';
+export type LibraryVisibility = 'public' | 'private';
 
 export interface UserProfile {
   id: string;
@@ -6,6 +9,8 @@ export interface UserProfile {
   email: string;
   phone: string;
   role: UserRole;
+  professionalType?: ProfessionalType;
+  systemRole?: SystemRole;
   company?: string;
   caurcau?: string; // CAU / CREA for Brazilian architects
   instagram?: string;
@@ -16,6 +21,38 @@ export interface UserProfile {
   status: 'active' | 'pending_approval' | 'blocked';
   createdAt: string;
   avatarUrl?: string;
+}
+
+export interface LibraryOwnerSummary {
+  id: string;
+  name: string;
+  photoUrl?: string;
+  professionalType: ProfessionalType;
+  company?: string;
+}
+
+export interface LibraryProductEntry {
+  id: string;
+  libraryId: string;
+  productId: string;
+  position: number;
+  addedAt: string;
+  product?: Product;
+}
+
+export interface Library {
+  id: string;
+  userId: string;
+  name: string;
+  description: string;
+  coverImage: string;
+  visibility: LibraryVisibility;
+  createdAt: string;
+  updatedAt: string;
+  productCount: number;
+  previewImages?: string[];
+  owner?: LibraryOwnerSummary;
+  items?: LibraryProductEntry[];
 }
 
 export type ProductCategory = 
