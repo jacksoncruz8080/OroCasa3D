@@ -19,6 +19,7 @@ export interface DbUserRow {
   city: string | null;
   state: string | null;
   status: 'active' | 'pending_approval' | 'blocked';
+  password_hash?: string | null;
   created_at: string;
 }
 
@@ -99,11 +100,25 @@ export function getDb(storageDir: string): DatabaseSync {
       city TEXT,
       state TEXT,
       status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'pending_approval', 'blocked')),
+      password_hash TEXT,
       created_at TEXT NOT NULL
     );
 
     CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
     CREATE INDEX IF NOT EXISTS idx_users_professional_type ON users(professional_type);
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      code_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
+    CREATE INDEX IF NOT EXISTS idx_password_reset_token_hash ON password_reset_tokens(token_hash);
 
     CREATE TABLE IF NOT EXISTS products (
       id TEXT PRIMARY KEY,
@@ -165,6 +180,11 @@ export function getDb(storageDir: string): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_library_products_library_id ON library_products(library_id, position);
     CREATE INDEX IF NOT EXISTS idx_library_products_product_id ON library_products(product_id);
   `);
+
+  const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+  if (!userCols.some((c) => c.name === 'password_hash')) {
+    db.exec('ALTER TABLE users ADD COLUMN password_hash TEXT;');
+  }
 
   seedInitialData(db);
   dbInstance = db;

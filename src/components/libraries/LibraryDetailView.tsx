@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiClient } from '../../lib/apiClient.ts';
 import { uploadImageAsset } from '../../lib/storageService.ts';
@@ -49,6 +49,7 @@ export const LibraryDetailView: React.FC = () => {
   const [editVisibility, setEditVisibility] = useState<LibraryVisibility>('private');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const editBackdropDownRef = useRef(false);
 
   const loadLibrary = useCallback(async () => {
     if (!selectedLibraryId) {
@@ -183,7 +184,7 @@ export const LibraryDetailView: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="py-24 bg-[#F7F6F2] min-h-[75vh] flex flex-col items-center justify-center gap-3 text-xs text-[#77746F]">
+      <div className="py-24 bg-[#F7F6F2] min-h-[75vh] flex flex-col items-center justify-center gap-3 text-sm text-[#5A5752]">
         <Loader2 className="w-6 h-6 animate-spin text-[#A58A60]" />
         <span>Carregando biblioteca...</span>
       </div>
@@ -197,8 +198,8 @@ export const LibraryDetailView: React.FC = () => {
           <ShieldAlert className="w-10 h-10 text-[#A58A60] mx-auto" />
           <div className="space-y-2">
             <h1 className="font-serif text-2xl text-[#242424]">Biblioteca Privada</h1>
-            <p className="text-xs text-[#77746F] font-light leading-relaxed">
-              Esta biblioteca está configurada como privada e seu acesso é exclusivo ao proprietário autenticado.
+            <p className="text-sm text-[#5A5752] leading-relaxed">
+              Esta biblioteca está marcada como privada e só pode ser aberta pelo dono da conta.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
@@ -229,7 +230,7 @@ export const LibraryDetailView: React.FC = () => {
       <div className="py-20 px-6 bg-[#F7F6F2] min-h-[75vh] flex items-center justify-center">
         <div className="max-w-md w-full bg-white p-8 rounded border border-[#D9D1C5] text-center space-y-4">
           <h1 className="font-serif text-2xl text-[#242424]">Biblioteca não encontrada</h1>
-          <p className="text-xs text-[#77746F]">O endereço solicitado não existe ou foi removido.</p>
+          <p className="text-sm text-[#5A5752]">O endereço solicitado não existe ou foi removido.</p>
           <button
             type="button"
             onClick={() => setCurrentView('libraries')}
@@ -252,17 +253,17 @@ export const LibraryDetailView: React.FC = () => {
       <div className="max-w-7xl mx-auto px-6 space-y-8">
         {/* Guest Preview Mode Banner */}
         {isOwner && selectedLibraryPreviewAsGuest && (
-          <div className="p-4 bg-[#242424] text-white rounded flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="p-4 bg-[#242424] text-white rounded flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm">
             <div className="flex items-center gap-2.5">
-              <Eye className="w-4 h-4 text-[#A58A60] shrink-0" />
+              <Eye className="w-4 h-4 text-[#D9B982] shrink-0" />
               <span>
-                Visualizando sua biblioteca exatamente como ela aparece para visitantes públicos (preços sob consulta e controles ocultos).
+                Você está vendo sua biblioteca como um visitante (sem preços e sem botões de edição).
               </span>
             </div>
             <button
               type="button"
               onClick={() => setSelectedLibraryPreviewAsGuest(false)}
-              className="px-3.5 py-1.5 bg-[#A58A60] hover:bg-[#8C734B] text-white rounded text-[11px] uppercase tracking-wider font-medium shrink-0 cursor-pointer"
+              className="px-4 py-2 bg-[#A58A60] hover:bg-[#8C734B] text-white rounded text-xs uppercase tracking-wider font-medium shrink-0 cursor-pointer"
             >
               Voltar ao Modo Edição
             </button>
@@ -270,11 +271,11 @@ export const LibraryDetailView: React.FC = () => {
         )}
 
         {/* Top Breadcrumb */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#D9D1C5]/50 pb-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#D9D1C5]/50 pb-4 text-sm">
           <button
             type="button"
             onClick={() => setCurrentView(isOwner ? 'my-account' : 'libraries')}
-            className="flex items-center gap-1.5 text-[#77746F] hover:text-[#242424] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 text-[#5A5752] hover:text-[#242424] transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>{isOwner ? 'Voltar para Minha Conta' : 'Voltar às Bibliotecas Públicas'}</span>
@@ -283,7 +284,7 @@ export const LibraryDetailView: React.FC = () => {
           <button
             type="button"
             onClick={() => setCurrentView('libraries')}
-            className="text-[#77746F] hover:text-[#242424] underline cursor-pointer"
+            className="text-[#5A5752] hover:text-[#242424] underline cursor-pointer"
           >
             Explorar outras bibliotecas
           </button>
@@ -303,10 +304,10 @@ export const LibraryDetailView: React.FC = () => {
           <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-between space-y-6">
             <div className="space-y-4">
               {/* Metadata Row */}
-              <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] uppercase tracking-wider text-[#77746F]">
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs uppercase tracking-wider text-[#5A5752]">
                 <div className="flex items-center gap-2">
                   {library.visibility === 'public' ? (
-                    <span className="flex items-center gap-1 text-[#A58A60] font-semibold">
+                    <span className="flex items-center gap-1 text-[#8C734B] font-semibold">
                       <Globe className="w-3.5 h-3.5" />
                       Biblioteca Pública
                     </span>
@@ -318,10 +319,10 @@ export const LibraryDetailView: React.FC = () => {
                   )}
                   <span>·</span>
                   <span>
-                    {items.length} {items.length === 1 ? 'peça selecionada' : 'peças selecionadas'}
+                    {items.length} {items.length === 1 ? 'móvel selecionado' : 'móveis selecionados'}
                   </span>
                 </div>
-                <span className="font-mono text-[10px]">
+                <span className="font-mono text-xs">
                   Criada em {new Date(library.createdAt).toLocaleDateString('pt-BR')}
                 </span>
               </div>
@@ -331,7 +332,7 @@ export const LibraryDetailView: React.FC = () => {
               </h1>
 
               {library.description && (
-                <p className="text-xs sm:text-sm text-[#77746F] font-light leading-relaxed">
+                <p className="text-sm text-[#5A5752] leading-relaxed">
                   {library.description}
                 </p>
               )}
@@ -353,8 +354,8 @@ export const LibraryDetailView: React.FC = () => {
                   )}
                 </div>
                 <div>
-                  <div className="text-xs font-medium text-[#242424]">{ownerName}</div>
-                  <div className="text-[11px] text-[#A58A60] font-medium">
+                  <div className="text-sm font-medium text-[#242424]">{ownerName}</div>
+                  <div className="text-xs text-[#8C734B] font-medium">
                     {profileLabel}
                     {library.owner?.company ? ` · ${library.owner.company}` : ''}
                   </div>
@@ -368,16 +369,16 @@ export const LibraryDetailView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setCurrentView('catalog')}
-                  className="px-4 py-2 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="px-4 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Adicionar Peças do Catálogo</span>
+                  <Plus className="w-4 h-4" />
+                  <span>Adicionar Móveis do Catálogo</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={openEditModal}
-                  className="px-4 py-2 border border-[#D9D1C5] hover:border-[#242424] text-[#242424] text-xs font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="px-4 py-2.5 border border-[#D9D1C5] hover:border-[#242424] text-[#242424] text-xs font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>Editar Dados e Capa</span>
@@ -386,16 +387,16 @@ export const LibraryDetailView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleToggleVisibility}
-                  className="px-4 py-2 border border-[#D9D1C5] hover:border-[#A58A60] text-[#242424] text-xs font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="px-4 py-2.5 border border-[#D9D1C5] hover:border-[#A58A60] text-[#242424] text-xs font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   {library.visibility === 'public' ? (
                     <>
-                      <EyeOff className="w-3.5 h-3.5 text-[#77746F]" />
+                      <EyeOff className="w-3.5 h-3.5 text-[#5A5752]" />
                       <span>Tornar Privada</span>
                     </>
                   ) : (
                     <>
-                      <Globe className="w-3.5 h-3.5 text-[#A58A60]" />
+                      <Globe className="w-3.5 h-3.5 text-[#8C734B]" />
                       <span>Tornar Pública</span>
                     </>
                   )}
@@ -405,9 +406,9 @@ export const LibraryDetailView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedLibraryPreviewAsGuest(true)}
-                    className="px-4 py-2 bg-[#F7F6F2] hover:bg-[#EFECE6] border border-[#D9D1C5] text-[#242424] text-xs font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-4 py-2.5 bg-[#F7F6F2] hover:bg-[#EFECE6] border border-[#D9D1C5] text-[#242424] text-xs font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Eye className="w-3.5 h-3.5 text-[#A58A60]" />
+                    <Eye className="w-3.5 h-3.5 text-[#8C734B]" />
                     <span>Ver como Visitante</span>
                   </button>
                 )}
@@ -418,19 +419,19 @@ export const LibraryDetailView: React.FC = () => {
 
         {/* Products inside the Library */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif text-2xl text-[#242424]">Peças Selecionadas</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-serif text-2xl text-[#242424]">Móveis Selecionados</h2>
             {canManage && items.length > 1 && (
-              <span className="text-[11px] text-[#77746F]">
-                Use as setas nos cards para reordenar a exibição
+              <span className="text-xs text-[#5A5752]">
+                Use as setas nos cartões para mudar a ordem de exibição
               </span>
             )}
           </div>
 
           {items.length === 0 ? (
             <div className="bg-white rounded border border-[#D9D1C5]/50 p-12 text-center space-y-4">
-              <p className="text-sm text-[#77746F] font-light">
-                Esta biblioteca ainda não possui produtos selecionados.
+              <p className="text-sm text-[#5A5752]">
+                Esta biblioteca ainda não possui móveis selecionados.
               </p>
               {canManage && (
                 <button
@@ -465,8 +466,8 @@ export const LibraryDetailView: React.FC = () => {
                       />
                       {(product.model_3d_status === 'ready' || Boolean(product.model_3d_url)) && (
                         <div className="absolute bottom-2.5 left-2.5">
-                          <span className="text-[10px] tracking-wider uppercase bg-[#242424]/85 text-white px-2 py-0.5 rounded-xs font-medium flex items-center gap-1">
-                            <Box className="w-3 h-3 text-[#A58A60]" />
+                          <span className="text-xs tracking-wider uppercase bg-[#242424]/85 text-white px-2.5 py-0.5 rounded-xs font-medium flex items-center gap-1">
+                            <Box className="w-3.5 h-3.5 text-[#D9B982]" />
                             <span>3D 360°</span>
                           </span>
                         </div>
@@ -475,20 +476,20 @@ export const LibraryDetailView: React.FC = () => {
 
                     <div className="p-5 flex-1 flex flex-col justify-between gap-4">
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-[10px] text-[#77746F] uppercase tracking-wider font-mono">
+                        <div className="flex items-center justify-between text-xs text-[#5A5752] uppercase tracking-wider font-mono">
                           <span>#{idx + 1}</span>
                           <span>{product.code}</span>
                         </div>
                         <h3
                           onClick={() => navigateToProduct(product.id)}
-                          className="font-serif text-lg text-[#242424] font-medium hover:text-[#A58A60] transition-colors cursor-pointer"
+                          className="font-serif text-lg text-[#242424] font-medium hover:text-[#8C734B] transition-colors cursor-pointer"
                         >
                           {product.name}
                         </h3>
-                        <p className="text-xs text-[#77746F] line-clamp-2 font-light">
+                        <p className="text-sm text-[#5A5752] line-clamp-2">
                           {product.shortDescription}
                         </p>
-                        <div className="text-[11px] text-[#77746F] pt-1 font-mono">
+                        <div className="text-xs text-[#5A5752] pt-1 font-mono">
                           {formatDimensions(product.dimensions)}
                         </div>
                       </div>
@@ -496,20 +497,20 @@ export const LibraryDetailView: React.FC = () => {
                       <div className="space-y-3 pt-3 border-t border-[#F7F6F2]">
                         <div className="flex items-center justify-between">
                           {shouldShowPrices && product.price > 0 ? (
-                            <span className="font-mono text-xs font-semibold text-[#242424] tabular-nums">
+                            <span className="font-mono text-sm font-semibold text-[#242424] tabular-nums">
                               {formatBRL(product.price)}
                             </span>
                           ) : (
-                            <span className="text-[11px] text-[#A58A60] uppercase tracking-wider font-medium">
+                            <span className="text-xs text-[#8C734B] uppercase tracking-wider font-semibold">
                               Sob Consulta
                             </span>
                           )}
                           <button
                             type="button"
                             onClick={() => navigateToProduct(product.id)}
-                            className="text-xs text-[#242424] hover:text-[#A58A60] font-medium cursor-pointer"
+                            className="text-xs text-[#242424] hover:text-[#8C734B] font-semibold cursor-pointer"
                           >
-                            Ver Peça →
+                            Ver Detalhes →
                           </button>
                         </div>
 
@@ -524,7 +525,7 @@ export const LibraryDetailView: React.FC = () => {
                                 className="p-1.5 rounded border border-[#D9D1C5] text-[#242424] hover:border-[#A58A60] disabled:opacity-30 cursor-pointer"
                                 title="Mover para cima"
                               >
-                                <ArrowUp className="w-3 h-3" />
+                                <ArrowUp className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 type="button"
@@ -533,17 +534,17 @@ export const LibraryDetailView: React.FC = () => {
                                 className="p-1.5 rounded border border-[#D9D1C5] text-[#242424] hover:border-[#A58A60] disabled:opacity-30 cursor-pointer"
                                 title="Mover para baixo"
                               >
-                                <ArrowDown className="w-3 h-3" />
+                                <ArrowDown className="w-3.5 h-3.5" />
                               </button>
                             </div>
 
                             <button
                               type="button"
                               onClick={() => handleRemoveItem(product.id)}
-                              className="px-2.5 py-1 text-[11px] text-red-700 hover:bg-red-50 rounded flex items-center gap-1 transition-colors cursor-pointer"
+                              className="px-2.5 py-1 text-xs text-red-700 hover:bg-red-50 rounded flex items-center gap-1 transition-colors cursor-pointer"
                               title="Remover da biblioteca"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                               <span>Remover</span>
                             </button>
                           </div>
@@ -562,26 +563,33 @@ export const LibraryDetailView: React.FC = () => {
       {editModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto"
-          onClick={() => setEditModalOpen(false)}
+          onMouseDown={(e) => {
+            editBackdropDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (editBackdropDownRef.current && e.target === e.currentTarget) {
+              setEditModalOpen(false);
+            }
+            editBackdropDownRef.current = false;
+          }}
         >
           <div
             className="bg-white rounded max-w-lg w-full max-h-[90vh] overflow-y-auto border border-[#D9D1C5] shadow-2xl p-6 sm:p-8 space-y-5 my-auto"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-[#D9D1C5]/40 pb-3">
               <h3 className="font-serif text-2xl text-[#242424]">Editar Biblioteca</h3>
               <button
                 type="button"
                 onClick={() => setEditModalOpen(false)}
-                className="text-[#77746F] hover:text-[#242424] cursor-pointer"
+                className="text-[#5A5752] hover:text-[#242424] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEdit} className="space-y-4 text-xs">
+            <form onSubmit={handleSaveEdit} className="space-y-4 text-sm">
               <div>
-                <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                   Nome da Biblioteca *
                 </label>
                 <input
@@ -589,24 +597,24 @@ export const LibraryDetailView: React.FC = () => {
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                 />
               </div>
 
               <div>
-                <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                   Descrição
                 </label>
                 <textarea
                   rows={3}
                   value={editDesc}
                   onChange={(e) => setEditDesc(e.target.value)}
-                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                 />
               </div>
 
               <div>
-                <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                   Imagem de Capa
                 </label>
                 <div className="flex items-center gap-3">
@@ -615,15 +623,15 @@ export const LibraryDetailView: React.FC = () => {
                     value={editCover}
                     onChange={(e) => setEditCover(e.target.value)}
                     placeholder="URL da imagem ou faça upload"
-                    className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                    className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                   />
-                  <label className="px-3 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors">
+                  <label className="px-3 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors text-xs uppercase tracking-wider font-medium">
                     {isUploadingCover ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
-                      <Upload className="w-3.5 h-3.5" />
+                      <Upload className="w-4 h-4" />
                     )}
-                    <span>Upload</span>
+                    <span>Enviar Foto</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -635,35 +643,35 @@ export const LibraryDetailView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                   Visibilidade
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setEditVisibility('private')}
-                    className={`p-2.5 rounded border text-left cursor-pointer ${
+                    className={`p-3 rounded border text-left cursor-pointer text-sm ${
                       editVisibility === 'private'
                         ? 'border-[#242424] bg-[#242424] text-white'
                         : 'border-[#D9D1C5] bg-[#F7F6F2] text-[#242424]'
                     }`}
                   >
                     <div className="flex items-center gap-1.5 font-medium">
-                      <Lock className="w-3.5 h-3.5" />
+                      <Lock className="w-4 h-4" />
                       <span>Privada</span>
                     </div>
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditVisibility('public')}
-                    className={`p-2.5 rounded border text-left cursor-pointer ${
+                    className={`p-3 rounded border text-left cursor-pointer text-sm ${
                       editVisibility === 'public'
                         ? 'border-[#A58A60] bg-[#A58A60] text-white'
                         : 'border-[#D9D1C5] bg-[#F7F6F2] text-[#242424]'
                     }`}
                   >
                     <div className="flex items-center gap-1.5 font-medium">
-                      <Globe className="w-3.5 h-3.5" />
+                      <Globe className="w-4 h-4" />
                       <span>Pública</span>
                     </div>
                   </button>
@@ -674,16 +682,16 @@ export const LibraryDetailView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setEditModalOpen(false)}
-                  className="px-4 py-2 text-[#77746F] hover:text-[#242424] cursor-pointer"
+                  className="px-4 py-2 text-sm text-[#5A5752] hover:text-[#242424] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingEdit}
-                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white uppercase tracking-wider font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  {isSavingEdit && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {isSavingEdit && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>Salvar Alterações</span>
                 </button>
               </div>

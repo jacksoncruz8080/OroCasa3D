@@ -100,11 +100,51 @@ export const apiClient = {
     return res;
   },
 
-  async loginWithEmail(email: string): Promise<{ success: boolean; token: string; user: UserProfile }> {
+  async registerWithEmail(payload: {
+    name: string;
+    email: string;
+    password: string;
+    professionalType: ProfessionalType;
+    phone?: string;
+    company?: string;
+  }): Promise<{ success: boolean; token: string; user: UserProfile }> {
+    const res = await apiRequest<{ success: boolean; token: string; user: UserProfile }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (res.token) setStoredSessionToken(res.token);
+    return res;
+  },
+
+  async loginWithEmail(email: string, password: string): Promise<{ success: boolean; token: string; user: UserProfile }> {
     const res = await apiRequest<{ success: boolean; token: string; user: UserProfile }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    if (res.token) setStoredSessionToken(res.token);
+    return res;
+  },
+
+  async requestPasswordReset(email: string): Promise<{ success: boolean; message: string }> {
+    return apiRequest('/api/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email }),
     });
+  },
+
+  async resetPassword(payload: {
+    token?: string;
+    email?: string;
+    code?: string;
+    newPassword: string;
+  }): Promise<{ success: boolean; token?: string; user?: UserProfile; message: string }> {
+    const res = await apiRequest<{ success: boolean; token?: string; user?: UserProfile; message: string }>(
+      '/api/auth/reset-password',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
     if (res.token) setStoredSessionToken(res.token);
     return res;
   },

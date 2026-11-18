@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { 
   Shield, 
@@ -29,7 +29,10 @@ import {
   UploadCloud,
   FileCode,
   Sparkles,
-  Download
+  Download,
+  Image as ImageIcon,
+  Link2,
+  Star
 } from 'lucide-react';
 import { 
   CategoryInfo, 
@@ -51,6 +54,7 @@ import {
 import { FurnitureViewer3D } from '../3d/FurnitureViewer3D.tsx';
 import { registerModelFile, SAMPLE_LUXURY_GLB_MODELS, downloadProductSkpFile } from '../3d/modelStore.ts';
 import { upload3DAsset, uploadImageAsset } from '../../lib/storageService.ts';
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 
 type AdminTab = 'dashboard' | 'products' | 'models3d' | 'users' | 'quotes' | 'categories' | 'manufacturers' | 'settings';
 
@@ -103,7 +107,22 @@ export const AdminPanel: React.FC = () => {
 
   // Product Form Modal state
   const [productModalOpen, setProductModalOpen] = useState(false);
+  const productModalBodyRef = useRef<HTMLDivElement>(null);
+  const productModalBackdropDownRef = useRef(false);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    variant?: 'danger' | 'default';
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (productModalOpen && productModalBodyRef.current) {
+      productModalBodyRef.current.scrollTop = 0;
+    }
+  }, [productModalOpen, editingProductId]);
   const [prodCode, setProdCode] = useState('');
   const [prodName, setProdName] = useState('');
   const [prodCategory, setProdCategory] = useState<ProductCategory>('sofas-poltronas');
@@ -117,16 +136,22 @@ export const AdminPanel: React.FC = () => {
   const [prodPrice, setProdPrice] = useState(15000);
   const [prodMaterials, setProdMaterials] = useState('Nogueira Maciça, Couro Soleta');
   const [prodFinishes, setProdFinishes] = useState('Natural, Ébano, Pinhão');
-  const [prodImages, setProdImages] = useState('/src/assets/images/oro_sofa_verona_1794251819128.jpg');
-  const [prodSkpName, setProdSkpName] = useState('ORO_Movel_3D.skp');
-  const [prodSkpSize, setProdSkpSize] = useState('12.4 MB');
+  const [prodImagesList, setProdImagesList] = useState<string[]>([]);
+  const [prodNewImageUrl, setProdNewImageUrl] = useState('');
+  const [prodImageLoadErrors, setProdImageLoadErrors] = useState<Record<number, boolean>>({});
+  const [isDraggingProdImages, setIsDraggingProdImages] = useState(false);
+  const [prodSkpName, setProdSkpName] = useState('');
+  const [prodSkpSize, setProdSkpSize] = useState('');
   const [prodSkpUrl, setProdSkpUrl] = useState('');
   const [prodLeadTime, setProdLeadTime] = useState(4);
   const [prodInStock, setProdInStock] = useState(true);
   const [prodModel3dUrl, setProdModel3dUrl] = useState('');
-  const [prodModel3dFormat, setProdModel3dFormat] = useState<'glb' | 'gltf' | 'procedural'>('procedural');
-  const [prodModel3dStatus, setProdModel3dStatus] = useState<'ready' | 'processing' | 'none'>('ready');
+  const [prodModel3dFormat, setProdModel3dFormat] = useState<'glb' | 'gltf' | 'procedural'>('glb');
+  const [prodModel3dStatus, setProdModel3dStatus] = useState<'ready' | 'processing' | 'none'>('none');
   const [isUploadingProdImages, setIsUploadingProdImages] = useState(false);
+  const [isUploadingProdSkp, setIsUploadingProdSkp] = useState(false);
+  const [isUploadingProd3d, setIsUploadingProd3d] = useState(false);
+  const [prodMediaError, setProdMediaError] = useState<{ images?: string; skp?: string; model3d?: string }>({});
 
   // 3D & SKP Management Modal & Preview States
   const [preview3dModalOpen, setPreview3dModalOpen] = useState(false);
@@ -169,8 +194,9 @@ export const AdminPanel: React.FC = () => {
   const [catName, setCatName] = useState('');
   const [catSubtitle, setCatSubtitle] = useState('');
   const [catDesc, setCatDesc] = useState('');
-  const [catImage, setCatImage] = useState('/src/assets/images/oro_sofa_verona_1794251819128.jpg');
+  const [catImage, setCatImage] = useState('');
   const [isUploadingCatImage, setIsUploadingCatImage] = useState(false);
+  const [catImageError, setCatImageError] = useState<string | null>(null);
 
   // Manufacturer Modal
   const [manufacturerModalOpen, setManufacturerModalOpen] = useState(false);
@@ -237,11 +263,16 @@ export const AdminPanel: React.FC = () => {
     setProdPrice(18000);
     setProdMaterials('Nogueira Americana, Linho Belga');
     setProdFinishes('Cru, Areia, Tabaco');
-    setProdImages('/src/assets/images/oro_sofa_verona_1794251819128.jpg');
-    setProdSkpName('ORO_Movel_3D.skp');
-    setProdModel3dUrl('procedural-sofa');
-    setProdModel3dFormat('procedural');
-    setProdModel3dStatus('ready');
+    setProdImagesList([]);
+    setProdNewImageUrl('');
+    setProdImageLoadErrors({});
+    setProdSkpName('');
+    setProdSkpSize('');
+    setProdSkpUrl('');
+    setProdModel3dUrl('');
+    setProdModel3dFormat('glb');
+    setProdModel3dStatus('none');
+    setProdMediaError({});
     setProdLeadTime(4);
     setProdInStock(true);
     setProductModalOpen(true);
@@ -262,13 +293,16 @@ export const AdminPanel: React.FC = () => {
     setProdPrice(product.price);
     setProdMaterials(product.materials.join(', '));
     setProdFinishes(product.finishes.join(', '));
-    setProdImages(product.images.join(', '));
-    setProdSkpName(product.sketchUpFileName || `${product.name.replace(/\s+/g, '_')}.skp`);
-    setProdSkpSize(product.sketchUpFileSize || '12.4 MB');
+    setProdImagesList(Array.isArray(product.images) ? product.images.map((u) => u.trim()).filter(Boolean) : []);
+    setProdNewImageUrl('');
+    setProdImageLoadErrors({});
+    setProdSkpName(product.sketchUpFileName || '');
+    setProdSkpSize(product.sketchUpFileSize || '');
     setProdSkpUrl(product.sketchUpUrl || '');
     setProdModel3dUrl(product.model_3d_url || '');
-    setProdModel3dFormat(product.model_3d_format || 'procedural');
+    setProdModel3dFormat(product.model_3d_format || 'glb');
     setProdModel3dStatus(product.model_3d_status || (product.model_3d_url ? 'ready' : 'none'));
+    setProdMediaError({});
     setProdLeadTime(product.leadTimeWeeks);
     setProdInStock(product.inStock);
     setProductModalOpen(true);
@@ -306,13 +340,20 @@ export const AdminPanel: React.FC = () => {
   };
 
   const handleRemove3dModel = (productId: string) => {
-    if (confirm('Deseja realmente desassociar o modelo 3D deste produto? O arquivo .SKP permanecerá disponível.')) {
-      updateProduct(productId, {
-        model_3d_url: undefined,
-        model_3d_status: 'none',
-      });
-      showToast('Modelo 3D desassociado do produto. Arquivo .SKP preservado.');
-    }
+    setConfirmState({
+      title: 'Desassociar modelo 3D',
+      message: 'Deseja realmente desassociar o modelo 3D deste produto? O arquivo .SKP permanecerá disponível.',
+      confirmLabel: 'Desassociar 3D',
+      variant: 'danger',
+      onConfirm: async () => {
+        await updateProduct(productId, {
+          model_3d_url: undefined,
+          model_3d_status: 'none',
+        });
+        showToast('Modelo 3D desassociado do produto. Arquivo .SKP preservado.');
+        setConfirmState(null);
+      },
+    });
   };
 
   const handleFileUploadGLB = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -445,10 +486,16 @@ export const AdminPanel: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.skp')) {
-      showToast('Por favor, selecione um arquivo com extensão .skp.');
+      const msg = 'Por favor, selecione um arquivo com extensão .skp.';
+      setProdMediaError((prev) => ({ ...prev, skp: msg }));
+      showToast(msg);
+      e.target.value = '';
       return;
     }
-    const sizeMb = (file.size / (1024 * 1024)).toFixed(1) + ' MB';
+
+    setIsUploadingProdSkp(true);
+    setProdMediaError((prev) => ({ ...prev, skp: undefined }));
+    const sizeMb = Math.max(0.1, file.size / (1024 * 1024)).toFixed(1) + ' MB';
     const blobUrl = URL.createObjectURL(file);
     registerModelFile(blobUrl + '_skp', file);
     if (editingProductId) {
@@ -457,7 +504,6 @@ export const AdminPanel: React.FC = () => {
     setProdSkpName(file.name);
     setProdSkpSize(sizeMb);
     setProdSkpUrl(blobUrl);
-    showToast(`Gravando arquivo SketchUp "${file.name}" permanentemente...`);
 
     try {
       const res = await upload3DAsset(file, 'sketchup_skp');
@@ -466,21 +512,68 @@ export const AdminPanel: React.FC = () => {
       if (editingProductId) {
         registerModelFile(editingProductId + '_skp', file);
       }
-      showToast(`Arquivo SketchUp persistido com sucesso!`);
+      showToast(`Arquivo SketchUp "${file.name}" salvo com sucesso!`);
     } catch (err: any) {
-      console.warn('Erro ao persistir SKP:', err);
+      const msg = err?.message || 'Erro ao enviar o arquivo .SKP para o servidor.';
+      setProdMediaError((prev) => ({ ...prev, skp: msg }));
+      showToast(msg);
+    } finally {
+      setIsUploadingProdSkp(false);
+      e.target.value = '';
     }
   };
 
-  const handleProdModalImagesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+  const handleProdModalFileUpload3D = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isGlb = file.name.toLowerCase().endsWith('.glb');
+    const isGltf = file.name.toLowerCase().endsWith('.gltf');
+    if (!isGlb && !isGltf) {
+      const msg = 'Por favor, selecione um arquivo no formato .glb ou .gltf.';
+      setProdMediaError((prev) => ({ ...prev, model3d: msg }));
+      showToast(msg);
+      e.target.value = '';
+      return;
+    }
+
+    setIsUploadingProd3d(true);
+    setProdMediaError((prev) => ({ ...prev, model3d: undefined }));
+    const blobUrl = URL.createObjectURL(file);
+    registerModelFile(blobUrl, file);
+    if (editingProductId) {
+      registerModelFile(editingProductId, file);
+    }
+    setProdModel3dUrl(blobUrl);
+    setProdModel3dFormat(isGltf ? 'gltf' : 'glb');
+    setProdModel3dStatus('ready');
+
+    try {
+      const res = await upload3DAsset(file, 'models_3d');
+      setProdModel3dUrl(res.url);
+      registerModelFile(res.url, file);
+      if (editingProductId) {
+        registerModelFile(editingProductId, file);
+      }
+      showToast(`Arquivo 3D "${file.name}" salvo permanentemente!`);
+    } catch (err: any) {
+      const msg = err?.message || 'Erro ao enviar arquivo 3D para o servidor.';
+      setProdMediaError((prev) => ({ ...prev, model3d: msg }));
+      showToast(msg);
+    } finally {
+      setIsUploadingProd3d(false);
+      e.target.value = '';
+    }
+  };
+
+  const uploadProductImageFiles = async (files: File[]) => {
     if (files.length === 0) return;
 
     setIsUploadingProdImages(true);
+    setProdMediaError((prev) => ({ ...prev, images: undefined }));
     try {
       const uploadedUrls: string[] = [];
       for (const file of files) {
-        if (!file.type.startsWith('image/') && !/\.(jpg|jpeg|png|webp|avif|gif|svg)$/i.test(file.name)) {
+        if (!file.type.startsWith('image/') && !/\.(jpg|jpeg|jfif|png|webp|avif|gif|svg|bmp)$/i.test(file.name)) {
           showToast(`Arquivo ignorado (não é imagem válida): ${file.name}`);
           continue;
         }
@@ -489,39 +582,83 @@ export const AdminPanel: React.FC = () => {
       }
 
       if (uploadedUrls.length > 0) {
-        const defaultPlaceholder = '/src/assets/images/oro_sofa_verona_1794251819128.jpg';
-        const existing = prodImages
-          .split(',')
-          .map((u) => u.trim())
-          .filter(Boolean);
-
-        const base =
-          !editingProductId && existing.length === 1 && existing[0] === defaultPlaceholder
-            ? []
-            : existing;
-
-        setProdImages([...base, ...uploadedUrls].join(', '));
+        setProdImagesList((prev) => {
+          const next = [...prev];
+          for (const url of uploadedUrls) {
+            if (!next.includes(url)) next.push(url);
+          }
+          return next;
+        });
         showToast(
           uploadedUrls.length === 1
-            ? 'Foto salva no disco persistente com sucesso!'
-            : `${uploadedUrls.length} fotos salvas no disco persistente!`
+            ? 'Foto adicionada com sucesso!'
+            : `${uploadedUrls.length} fotos adicionadas com sucesso!`
         );
       }
     } catch (err: any) {
-      showToast(err?.message || 'Erro ao enviar imagem para o disco do servidor.');
+      const msg = err?.message || 'Erro ao enviar imagem para o servidor.';
+      setProdMediaError((prev) => ({ ...prev, images: msg }));
+      showToast(msg);
     } finally {
       setIsUploadingProdImages(false);
-      e.target.value = '';
     }
   };
 
-  const handleRemoveProdImageUrl = (indexToRemove: number) => {
-    const updated = prodImages
-      .split(',')
+  const handleProdModalImagesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    await uploadProductImageFiles(files);
+  };
+
+  const handleDropProdImages = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingProdImages(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    await uploadProductImageFiles(files);
+  };
+
+  const parseImageUrlsInput = (raw: string): string[] =>
+    raw
+      .split(/[\n,]+/)
       .map((u) => u.trim())
-      .filter(Boolean)
-      .filter((_, idx) => idx !== indexToRemove);
-    setProdImages(updated.join(', '));
+      .filter(Boolean);
+
+  const handleAddProdImageUrl = () => {
+    const candidates = parseImageUrlsInput(prodNewImageUrl);
+    if (candidates.length === 0) {
+      setProdMediaError((prev) => ({
+        ...prev,
+        images: 'Cole o link (URL) da foto antes de clicar em Adicionar.',
+      }));
+      return;
+    }
+
+    setProdMediaError((prev) => ({ ...prev, images: undefined }));
+    setProdImagesList((prev) => {
+      const next = [...prev];
+      for (const url of candidates) {
+        if (!next.includes(url)) next.push(url);
+      }
+      return next;
+    });
+    setProdNewImageUrl('');
+    showToast(candidates.length === 1 ? 'Foto adicionada à galeria!' : `${candidates.length} fotos adicionadas à galeria!`);
+  };
+
+  const handleSetProdImageAsCover = (indexToPromote: number) => {
+    if (indexToPromote <= 0) return;
+    setProdImagesList((prev) => {
+      const target = prev[indexToPromote];
+      if (!target) return prev;
+      return [target, ...prev.filter((_, idx) => idx !== indexToPromote)];
+    });
+    setProdImageLoadErrors({});
+    showToast('Foto definida como capa principal.');
+  };
+
+  const handleRemoveProdImageUrl = (indexToRemove: number) => {
+    setProdImagesList((prev) => prev.filter((_, idx) => idx !== indexToRemove));
+    setProdImageLoadErrors({});
   };
 
   const handleCatModalImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -529,12 +666,15 @@ export const AdminPanel: React.FC = () => {
     if (!file) return;
 
     setIsUploadingCatImage(true);
+    setCatImageError(null);
     try {
       const res = await uploadImageAsset(file);
       setCatImage(res.url);
-      showToast('Imagem da categoria salva no disco persistente!');
+      showToast('Imagem da categoria carregada com sucesso!');
     } catch (err: any) {
-      showToast(err?.message || 'Erro ao enviar imagem da categoria.');
+      const msg = err?.message || 'Erro ao enviar imagem da categoria.';
+      setCatImageError(msg);
+      showToast(msg);
     } finally {
       setIsUploadingCatImage(false);
       e.target.value = '';
@@ -600,9 +740,19 @@ export const AdminPanel: React.FC = () => {
 
   const handleProductSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingProdImages || isUploadingProdSkp || isUploadingProd3d) {
+      showToast('Aguarde o término do envio dos arquivos antes de salvar.');
+      return;
+    }
+
     const materialsArr = prodMaterials.split(',').map((m) => m.trim()).filter(Boolean);
     const finishesArr = prodFinishes.split(',').map((f) => f.trim()).filter(Boolean);
-    const imagesArr = prodImages.split(',').map((img) => img.trim()).filter(Boolean);
+
+    const pendingUrls = parseImageUrlsInput(prodNewImageUrl);
+    const imagesArr = [...prodImagesList];
+    for (const url of pendingUrls) {
+      if (!imagesArr.includes(url)) imagesArr.push(url);
+    }
 
     const dims = {
       widthCm: Number(prodWidth),
@@ -610,6 +760,9 @@ export const AdminPanel: React.FC = () => {
       depthCm: Number(prodDepth),
       seatHeightCm: prodSeatHeight ? Number(prodSeatHeight) : undefined,
     };
+
+    const finalImages =
+      imagesArr.length > 0 ? imagesArr : ['/src/assets/images/oro_sofa_verona_1794251819128.jpg'];
 
     if (editingProductId) {
       updateProduct(editingProductId, {
@@ -623,13 +776,13 @@ export const AdminPanel: React.FC = () => {
         price: Number(prodPrice),
         materials: materialsArr,
         finishes: finishesArr,
-        images: imagesArr.length > 0 ? imagesArr : ['/src/assets/images/oro_sofa_verona_1794251819128.jpg'],
-        sketchUpFileName: prodSkpName,
-        sketchUpFileSize: prodSkpSize,
-        sketchUpUrl: prodSkpUrl || undefined,
-        model_3d_url: prodModel3dUrl || undefined,
+        images: finalImages,
+        sketchUpFileName: prodSkpName.trim(),
+        sketchUpFileSize: prodSkpSize.trim(),
+        sketchUpUrl: prodSkpUrl.trim(),
+        model_3d_url: prodModel3dUrl.trim(),
         model_3d_format: prodModel3dFormat,
-        model_3d_status: prodModel3dStatus,
+        model_3d_status: prodModel3dUrl.trim() ? prodModel3dStatus : 'none',
         leadTimeWeeks: Number(prodLeadTime),
         inStock: prodInStock,
       });
@@ -645,10 +798,13 @@ export const AdminPanel: React.FC = () => {
         price: Number(prodPrice),
         materials: materialsArr,
         finishes: finishesArr,
-        images: imagesArr.length > 0 ? imagesArr : ['/src/assets/images/oro_sofa_verona_1794251819128.jpg'],
-        sketchUpFileName: prodSkpName,
-        sketchUpFileSize: prodSkpSize || '12.4 MB',
-        sketchUpUrl: prodSkpUrl || undefined,
+        images: finalImages,
+        sketchUpFileName: prodSkpName.trim() || undefined,
+        sketchUpFileSize: prodSkpSize.trim() || undefined,
+        sketchUpUrl: prodSkpUrl.trim() || undefined,
+        model_3d_url: prodModel3dUrl.trim() || undefined,
+        model_3d_format: prodModel3dUrl.trim() ? prodModel3dFormat : undefined,
+        model_3d_status: prodModel3dUrl.trim() ? prodModel3dStatus : 'none',
         environment: 'living',
         style: 'contemporary',
         inStock: prodInStock,
@@ -690,7 +846,8 @@ export const AdminPanel: React.FC = () => {
     setCatName('');
     setCatSubtitle('');
     setCatDesc('');
-    setCatImage('/src/assets/images/oro_sofa_verona_1794251819128.jpg');
+    setCatImage('');
+    setCatImageError(null);
     setCategoryModalOpen(true);
   };
 
@@ -699,27 +856,45 @@ export const AdminPanel: React.FC = () => {
     setCatName(cat.name);
     setCatSubtitle(cat.subtitle);
     setCatDesc(cat.description);
-    setCatImage(cat.image);
+    setCatImage(cat.image || '');
+    setCatImageError(null);
     setCategoryModalOpen(true);
   };
 
   const handleCategorySubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingCatImage) {
+      showToast('Aguarde o envio da imagem terminar antes de salvar.');
+      return;
+    }
+
+    const trimmedImage = catImage.trim();
+
     if (editingCategoryId) {
       updateCategory(editingCategoryId, {
-        name: catName,
-        subtitle: catSubtitle,
-        description: catDesc,
-        image: catImage,
+        name: catName.trim(),
+        subtitle: catSubtitle.trim(),
+        description: catDesc.trim(),
+        image: trimmedImage,
       });
     } else {
-      const generatedId = catName.toLowerCase().replace(/\s+/g, '-') as ProductCategory;
+      const baseSlug =
+        catName
+          .trim()
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'categoria';
+      const isDuplicate = categories.some((c) => c.id === baseSlug);
+      const generatedId = (isDuplicate ? `${baseSlug}-${Date.now().toString().slice(-4)}` : baseSlug) as ProductCategory;
+
       addCategory({
         id: generatedId,
-        name: catName,
-        subtitle: catSubtitle,
-        description: catDesc,
-        image: catImage,
+        name: catName.trim(),
+        subtitle: catSubtitle.trim(),
+        description: catDesc.trim(),
+        image: trimmedImage,
       });
     }
     setCategoryModalOpen(false);
@@ -1281,9 +1456,16 @@ export const AdminPanel: React.FC = () => {
                                 </button>
                                 <button
                                   onClick={() => {
-                                    if (confirm(`Tem certeza que deseja remover o móvel "${p.name}" (${p.code}) do catálogo?`)) {
-                                      deleteProduct(p.id);
-                                    }
+                                    setConfirmState({
+                                      title: 'Excluir produto do catálogo',
+                                      message: `Tem certeza que deseja remover o móvel "${p.name}" (${p.code}) do catálogo?`,
+                                      confirmLabel: 'Excluir Produto',
+                                      variant: 'danger',
+                                      onConfirm: async () => {
+                                        await deleteProduct(p.id);
+                                        setConfirmState(null);
+                                      },
+                                    });
                                   }}
                                   className="p-1.5 text-gray-400 hover:text-red-600 rounded hover:bg-red-50 cursor-pointer"
                                   title="Excluir produto"
@@ -1833,12 +2015,28 @@ export const AdminPanel: React.FC = () => {
                     return (
                       <div key={c.id} className="p-5 rounded border border-[#D9D1C5]/50 bg-[#F7F6F2] space-y-3 relative group">
                         <div className="flex items-start justify-between gap-4">
-                          <div>
-                            <span className="text-[10px] uppercase tracking-wider text-[#A58A60] font-mono">
-                              {count} {count === 1 ? 'móvel' : 'móveis'} cadastrados
-                            </span>
-                            <h4 className="font-serif text-lg text-[#242424]">{c.name}</h4>
-                            <p className="text-xs text-[#77746F] font-light">{c.subtitle}</p>
+                          <div className="flex items-start gap-3 min-w-0">
+                            {c.image ? (
+                              <div className="w-14 h-14 rounded overflow-hidden border border-[#D9D1C5] bg-[#EFECE6] shrink-0">
+                                <img
+                                  src={c.image}
+                                  alt={c.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                            ) : (
+                              <div className="w-14 h-14 rounded border border-dashed border-[#D9D1C5] bg-[#EFECE6] shrink-0 flex items-center justify-center text-[10px] text-[#77746F]">
+                                Sem foto
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <span className="text-[10px] uppercase tracking-wider text-[#A58A60] font-mono">
+                                {count} {count === 1 ? 'móvel' : 'móveis'} cadastrados
+                              </span>
+                              <h4 className="font-serif text-lg text-[#242424] truncate">{c.name}</h4>
+                              <p className="text-xs text-[#77746F] font-light">{c.subtitle}</p>
+                            </div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
@@ -1851,9 +2049,16 @@ export const AdminPanel: React.FC = () => {
                             {categories.length > 1 && (
                               <button
                                 onClick={() => {
-                                  if (confirm(`Remover categoria "${c.name}"?`)) {
-                                    deleteCategory(c.id);
-                                  }
+                                  setConfirmState({
+                                    title: 'Excluir categoria',
+                                    message: `Tem certeza que deseja remover a categoria "${c.name}"?`,
+                                    confirmLabel: 'Excluir Categoria',
+                                    variant: 'danger',
+                                    onConfirm: async () => {
+                                      await deleteCategory(c.id);
+                                      setConfirmState(null);
+                                    },
+                                  });
                                 }}
                                 className="p-1 text-gray-400 hover:text-red-600 cursor-pointer"
                                 title="Excluir Categoria"
@@ -1907,9 +2112,16 @@ export const AdminPanel: React.FC = () => {
                               {manufacturers.length > 1 && (
                                 <button
                                   onClick={() => {
-                                    if (confirm(`Remover fabricante "${m.name}"?`)) {
-                                      deleteManufacturer(m.id);
-                                    }
+                                    setConfirmState({
+                                      title: 'Excluir fabricante',
+                                      message: `Tem certeza que deseja remover o fabricante "${m.name}"?`,
+                                      confirmLabel: 'Excluir Fabricante',
+                                      variant: 'danger',
+                                      onConfirm: async () => {
+                                        await deleteManufacturer(m.id);
+                                        setConfirmState(null);
+                                      },
+                                    });
                                   }}
                                   className="p-1 text-gray-400 hover:text-red-600 cursor-pointer"
                                   title="Excluir"
@@ -2058,18 +2270,35 @@ export const AdminPanel: React.FC = () => {
 
       {/* MODAL 1: Product Create/Edit */}
       {productModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded max-w-2xl w-full p-6 lg:p-8 space-y-5 border border-[#D9D1C5] shadow-xl my-8">
-            <div className="flex items-center justify-between border-b border-[#F7F6F2] pb-3">
-              <h3 className="font-serif text-2xl text-[#242424]">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-5"
+          onMouseDown={(e) => {
+            productModalBackdropDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (productModalBackdropDownRef.current && e.target === e.currentTarget) {
+              setProductModalOpen(false);
+            }
+            productModalBackdropDownRef.current = false;
+          }}
+        >
+          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] flex flex-col border border-[#D9D1C5] shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 flex items-center justify-between border-b border-[#D9D1C5]/60 shrink-0 bg-white">
+              <h3 className="font-serif text-xl sm:text-2xl text-[#242424]">
                 {editingProductId ? 'Editar Móvel Solto' : 'Cadastrar Novo Móvel no Catálogo'}
               </h3>
-              <button onClick={() => setProductModalOpen(false)} className="text-gray-400 hover:text-black cursor-pointer">
-                ✕
+              <button
+                type="button"
+                onClick={() => setProductModalOpen(false)}
+                className="p-1.5 text-[#77746F] hover:text-[#242424] rounded-full hover:bg-[#F7F6F2] transition-colors cursor-pointer"
+                aria-label="Fechar"
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleProductSubmit} className="space-y-4 text-xs">
+            <form onSubmit={handleProductSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden text-xs">
+              <div ref={productModalBodyRef} className="flex-1 overflow-y-auto p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block uppercase text-[#77746F] mb-1 font-medium">Nome do Produto *</label>
@@ -2215,189 +2444,430 @@ export const AdminPanel: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block uppercase text-[#77746F] mb-1 font-medium">Fotos do Móvel (Upload no Disco ou URLs)</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={prodImages}
-                      onChange={(e) => setProdImages(e.target.value)}
-                      placeholder="/uploads/images/foto.jpg ou URL externa"
-                      className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] font-mono text-xs"
-                    />
-                    <label className="px-3 py-2.5 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded cursor-pointer font-medium text-xs flex items-center gap-1.5 transition-colors shrink-0 shadow-xs">
-                      <Upload className={`w-3.5 h-3.5 text-[#A58A60] ${isUploadingProdImages ? 'animate-pulse' : ''}`} />
-                      <span>{isUploadingProdImages ? 'Enviando...' : 'Upload Foto'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        disabled={isUploadingProdImages}
-                        onChange={handleProdModalImagesUpload}
-                        className="hidden"
-                      />
-                    </label>
+              {/* SEÇÃO 1: Fotos do Produto */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDraggingProdImages(true);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setIsDraggingProdImages(false);
+                  }
+                }}
+                onDrop={handleDropProdImages}
+                className={`p-4 rounded-lg border space-y-3 transition-colors ${
+                  isDraggingProdImages
+                    ? 'bg-[#EFECE6] border-[#A58A60] ring-2 ring-[#A58A60]/30'
+                    : 'bg-[#F7F6F2] border-[#D9D1C5]/80'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="w-5 h-5 rounded-full bg-[#242424] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                        1
+                      </span>
+                      <ImageIcon className="w-4 h-4 text-[#A58A60]" />
+                      <h4 className="font-semibold text-[#242424] uppercase text-[11px] tracking-wider">
+                        Fotos do Produto
+                      </h4>
+                      <span className="px-2 py-0.5 rounded bg-white border border-[#D9D1C5] text-[10px] text-[#5A5752] font-medium">
+                        {prodImagesList.length === 0
+                          ? 'Nenhuma foto'
+                          : prodImagesList.length === 1
+                            ? '1 foto'
+                            : `${prodImagesList.length} fotos`}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5A5752] pl-7">
+                      A primeira foto (Capa) aparece no catálogo. Envie arquivos ou adicione links novos sem apagar os anteriores.
+                    </p>
                   </div>
-                  {prodImages.split(',').map((u) => u.trim()).filter(Boolean).length > 0 && (
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      {prodImages
-                        .split(',')
-                        .map((u) => u.trim())
-                        .filter(Boolean)
-                        .map((imgUrl, idx) => (
-                          <div key={`${imgUrl}-${idx}`} className="relative group w-12 h-12 rounded border border-[#D9D1C5] overflow-hidden bg-[#F7F6F2]">
-                            <img src={imgUrl} alt={`Foto ${idx + 1}`} className="w-full h-full object-cover" />
+
+                  <label className="px-3.5 py-2 bg-[#242424] hover:bg-[#A58A60] text-white rounded cursor-pointer font-medium text-xs flex items-center justify-center gap-1.5 transition-colors shrink-0 shadow-xs">
+                    <Upload className={`w-3.5 h-3.5 ${isUploadingProdImages ? 'animate-pulse' : ''}`} />
+                    <span>{isUploadingProdImages ? 'Enviando fotos...' : 'Enviar Fotos do Dispositivo'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={isUploadingProdImages}
+                      onChange={handleProdModalImagesUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {/* Adicionar nova foto por URL sem apagar as existentes */}
+                <div className="bg-white p-2.5 rounded border border-[#D9D1C5]/80 space-y-1.5">
+                  <label className="block text-[10px] uppercase tracking-wider text-[#77746F] font-semibold">
+                    Ou adicionar foto por link (URL)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1">
+                      <Link2 className="w-3.5 h-3.5 text-[#77746F] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={prodNewImageUrl}
+                        onChange={(e) => {
+                          setProdNewImageUrl(e.target.value);
+                          if (prodMediaError.images) {
+                            setProdMediaError((prev) => ({ ...prev, images: undefined }));
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddProdImageUrl();
+                          }
+                        }}
+                        placeholder="Cole aqui o link (https://...) e clique em Adicionar"
+                        className="w-full pl-8 pr-3 py-2 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-xs"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddProdImageUrl}
+                      className="px-4 py-2 bg-white border border-[#242424] text-[#242424] hover:bg-[#242424] hover:text-white rounded font-medium text-xs flex items-center justify-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Adicionar Link</span>
+                    </button>
+                  </div>
+                </div>
+
+                {prodMediaError.images && (
+                  <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-700 text-[11px] flex items-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{prodMediaError.images}</span>
+                  </div>
+                )}
+
+                {prodImagesList.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                    {prodImagesList.map((imgUrl, idx) => (
+                      <div
+                        key={`${imgUrl}-${idx}`}
+                        className={`bg-white rounded-md border overflow-hidden flex flex-col shadow-2xs ${
+                          idx === 0 ? 'border-[#A58A60] ring-1 ring-[#A58A60]/40' : 'border-[#D9D1C5]'
+                        }`}
+                      >
+                        <div className="relative h-24 bg-[#EFECE6]">
+                          {prodImageLoadErrors[idx] ? (
+                            <div className="w-full h-full flex flex-col items-center justify-center text-center p-2 text-[10px] text-[#77746F]">
+                              <AlertCircle className="w-4 h-4 text-amber-600 mb-1" />
+                              <span>Imagem indisponível</span>
+                            </div>
+                          ) : (
+                            <img
+                              src={imgUrl}
+                              alt={`Foto ${idx + 1}`}
+                              onError={() =>
+                                setProdImageLoadErrors((prev) => ({ ...prev, [idx]: true }))
+                              }
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                          <span
+                            className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
+                              idx === 0
+                                ? 'bg-[#242424] text-white'
+                                : 'bg-white/90 text-[#242424] border border-[#D9D1C5]'
+                            }`}
+                          >
+                            {idx === 0 ? 'Capa' : `Foto ${idx + 1}`}
+                          </span>
+                        </div>
+
+                        <div className="p-1.5 flex items-center justify-between gap-1 bg-white border-t border-[#D9D1C5]/60">
+                          {idx > 0 ? (
                             <button
                               type="button"
-                              onClick={() => handleRemoveProdImageUrl(idx)}
-                              title="Remover foto"
-                              className="absolute top-0 right-0 bg-black/70 text-white w-4 h-4 flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                              onClick={() => handleSetProdImageAsCover(idx)}
+                              title="Definir como foto principal do produto"
+                              className="flex-1 px-1.5 py-1 rounded text-[10px] font-medium text-[#5A5752] hover:bg-[#F7F6F2] hover:text-[#242424] flex items-center justify-center gap-1 cursor-pointer transition-colors"
                             >
-                              ×
+                              <Star className="w-3 h-3 text-[#A58A60]" />
+                              <span>Capa</span>
                             </button>
-                          </div>
-                        ))}
+                          ) : (
+                            <span className="flex-1 px-1.5 py-1 text-[10px] font-medium text-[#A58A60] text-center">
+                              Principal
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveProdImageUrl(idx)}
+                            title="Remover esta foto"
+                            className="px-2 py-1 rounded text-[10px] font-medium text-red-700 hover:bg-red-50 flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Remover</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-4 rounded border border-dashed border-[#D9D1C5] bg-white/70 text-center text-[11px] text-[#77746F]">
+                    Nenhuma foto adicionada ainda. Clique em <strong>Enviar Fotos do Dispositivo</strong> ou cole um link acima.
+                  </div>
+                )}
+              </div>
+
+              {/* SEÇÃO 2: Arquivo .SKP para Download */}
+              <div className="p-4 bg-[#F7F6F2] rounded-lg border border-[#D9D1C5]/80 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="w-5 h-5 rounded-full bg-[#242424] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                        2
+                      </span>
+                      <FileCode className="w-4 h-4 text-[#A58A60]" />
+                      <h4 className="font-semibold text-[#242424] uppercase text-[11px] tracking-wider">
+                        Arquivo .SKP para Download
+                      </h4>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-medium border ${
+                          prodSkpUrl || prodSkpName
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-white text-[#77746F] border-[#D9D1C5]'
+                        }`}
+                      >
+                        {prodSkpUrl ? 'Arquivo pronto para download' : prodSkpName ? 'Nome informado' : 'Opcional'}
+                      </span>
                     </div>
-                  )}
-                  <span className="text-[10px] text-[#77746F] block mt-1">
-                    Salvas no disco persistente do servidor (`/uploads/images/`) · Separe múltiplas URLs por vírgula
-                  </span>
+                    <p className="text-[11px] text-[#5A5752] pl-7">
+                      Arquivo original do SketchUp que os arquitetos irão baixar para usar nos projetos.
+                    </p>
+                  </div>
+
+                  <label className="px-3.5 py-2 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded cursor-pointer font-medium text-xs flex items-center justify-center gap-1.5 transition-colors shrink-0 shadow-xs">
+                    <Upload className={`w-3.5 h-3.5 text-[#A58A60] ${isUploadingProdSkp ? 'animate-pulse' : ''}`} />
+                    <span>{isUploadingProdSkp ? 'Enviando .SKP...' : prodSkpUrl ? 'Trocar Arquivo .SKP' : 'Enviar Arquivo .SKP'}</span>
+                    <input
+                      type="file"
+                      accept=".skp"
+                      disabled={isUploadingProdSkp}
+                      onChange={handleProdModalFileUploadSKP}
+                      className="hidden"
+                    />
+                  </label>
                 </div>
-                <div>
-                  <label className="block uppercase text-[#77746F] mb-1 font-medium">Arquivo Original SketchUp (.SKP)</label>
-                  <div className="flex items-center gap-2">
+
+                {prodMediaError.skp && (
+                  <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-700 text-[11px] flex items-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{prodMediaError.skp}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block uppercase text-[10px] text-[#77746F] mb-1 font-semibold">
+                      Nome do Arquivo (.SKP)
+                    </label>
                     <input
                       type="text"
                       value={prodSkpName}
                       onChange={(e) => setProdSkpName(e.target.value)}
-                      placeholder="ORO_Movel_2026.skp"
-                      className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] font-mono text-xs"
+                      placeholder="Ex: Aparador_Siena_ORO.skp"
+                      className="w-full p-2 bg-white border border-[#D9D1C5] rounded text-[#242424] text-xs"
                     />
-                    <label className="px-3 py-2.5 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded cursor-pointer font-medium text-xs flex items-center gap-1.5 transition-colors shrink-0 shadow-xs">
-                      <Upload className="w-3.5 h-3.5 text-[#A58A60]" />
-                      <span>Upload .SKP</span>
-                      <input
-                        type="file"
-                        accept=".skp"
-                        onChange={handleProdModalFileUploadSKP}
-                        className="hidden"
-                      />
-                    </label>
                   </div>
-                  <span className="text-[10px] text-[#77746F] block mt-1">
-                    Tamanho: {prodSkpSize} · Preservado para download pelos arquitetos
-                  </span>
+                  <div>
+                    <label className="block uppercase text-[10px] text-[#77746F] mb-1 font-semibold">
+                      Link do Arquivo .SKP (preenchido no upload ou cole um link)
+                    </label>
+                    <input
+                      type="text"
+                      value={prodSkpUrl}
+                      onChange={(e) => setProdSkpUrl(e.target.value)}
+                      placeholder="Ex: /uploads/... ou https://..."
+                      className="w-full p-2 bg-white border border-[#D9D1C5] rounded text-[#242424] font-mono text-xs"
+                    />
+                  </div>
                 </div>
+
+                {(prodSkpUrl || prodSkpName) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D9D1C5]/50 text-[11px] text-[#5A5752]">
+                    <span>
+                      {prodSkpSize ? `Tamanho: ${prodSkpSize}` : 'Arquivo configurado'} · Disponível no botão Baixar .SKP
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {prodSkpUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadProductSkpFile({
+                              id: editingProductId || 'temp-skp',
+                              code: prodCode || 'ORO',
+                              name: prodName || 'Movel_ORO',
+                              sketchUpFileName: prodSkpName || 'Movel_ORO.skp',
+                              sketchUpFileSize: prodSkpSize || undefined,
+                              sketchUpUrl: prodSkpUrl,
+                            })
+                          }
+                          className="px-2.5 py-1 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded font-medium flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3 h-3 text-[#A58A60]" />
+                          <span>Testar Download</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProdSkpName('');
+                          setProdSkpSize('');
+                          setProdSkpUrl('');
+                        }}
+                        className="px-2.5 py-1 text-red-700 hover:bg-red-50 rounded font-medium flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Remover .SKP</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* 3D Model Configuration Section */}
-              <div className="p-4 bg-[#F7F6F2] rounded border border-[#D9D1C5]/60 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#242424] flex items-center gap-1.5 uppercase text-[11px] tracking-wider">
-                    <Box className="w-3.5 h-3.5 text-[#A58A60]" />
-                    <span>Configuração do Visualizador 3D (GLB / GLTF)</span>
-                  </span>
-                  <label className="flex items-center gap-2 cursor-pointer text-xs">
+              {/* SEÇÃO 3: Arquivo de Visualização 3D */}
+              <div className="p-4 bg-[#F7F6F2] rounded-lg border border-[#D9D1C5]/80 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="w-5 h-5 rounded-full bg-[#242424] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                        3
+                      </span>
+                      <Box className="w-4 h-4 text-[#A58A60]" />
+                      <h4 className="font-semibold text-[#242424] uppercase text-[11px] tracking-wider">
+                        Arquivo de Visualização 3D (360° no Site)
+                      </h4>
+                    </div>
+                    <p className="text-[11px] text-[#5A5752] pl-7">
+                      Modelo leve (.GLB ou .GLTF) para o visitante girar o móvel direto na tela do catálogo.
+                    </p>
+                  </div>
+
+                  <label className="flex items-center gap-2 cursor-pointer text-xs bg-white px-3 py-1.5 rounded border border-[#D9D1C5] shrink-0">
                     <input
                       type="checkbox"
                       checked={prodModel3dStatus === 'ready'}
                       onChange={(e) => setProdModel3dStatus(e.target.checked ? 'ready' : 'none')}
                       className="rounded border-[#D9D1C5]"
                     />
-                    <span className="text-[#242424] font-medium">Habilitar 3D no catálogo</span>
+                    <span className="text-[#242424] font-medium">Mostrar 3D no site</span>
                   </label>
                 </div>
 
+                {prodMediaError.model3d && (
+                  <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-700 text-[11px] flex items-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{prodMediaError.model3d}</span>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2">
-                    <label className="block uppercase text-[#77746F] mb-1 font-medium">URL do Modelo 3D ou Arquivo Local</label>
+                    <label className="block uppercase text-[10px] text-[#77746F] mb-1 font-semibold">
+                      Arquivo ou Link do Modelo 3D
+                    </label>
                     <input
                       type="text"
                       value={prodModel3dUrl}
-                      onChange={(e) => setProdModel3dUrl(e.target.value)}
-                      placeholder="Ex: https://.../cadeira.glb ou procedural-sofa"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setProdModel3dUrl(val);
+                        if (val.trim() && prodModel3dStatus === 'none') {
+                          setProdModel3dStatus('ready');
+                        }
+                      }}
+                      placeholder="Envie um arquivo .GLB/.GLTF abaixo ou cole um link"
                       className="w-full p-2 bg-white border border-[#D9D1C5] rounded text-xs text-[#242424] font-mono"
                     />
                   </div>
 
                   <div>
-                    <label className="block uppercase text-[#77746F] mb-1 font-medium">Formato 3D</label>
+                    <label className="block uppercase text-[10px] text-[#77746F] mb-1 font-semibold">Formato 3D</label>
                     <select
                       value={prodModel3dFormat}
                       onChange={(e) => setProdModel3dFormat(e.target.value as any)}
                       className="w-full p-2 bg-white border border-[#D9D1C5] rounded text-xs text-[#242424]"
                     >
-                      <option value="glb">GLB (Binário embutido)</option>
+                      <option value="glb">GLB (Recomendado)</option>
                       <option value="gltf">GLTF (JSON + texturas)</option>
                       <option value="procedural">Procedural ORO PBR</option>
                     </select>
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 border-t border-[#D9D1C5]/40 text-xs text-[#77746F]">
-                  <label className="px-3 py-1.5 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded cursor-pointer font-medium flex items-center gap-1.5 transition-colors">
-                    <Upload className="w-3.5 h-3.5 text-[#A58A60]" />
-                    <span>Upload GLB/GLTF Local</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D9D1C5]/50 text-xs text-[#77746F]">
+                  <label className="px-3.5 py-2 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded cursor-pointer font-medium flex items-center gap-1.5 transition-colors shadow-xs">
+                    <Upload className={`w-3.5 h-3.5 text-[#A58A60] ${isUploadingProd3d ? 'animate-pulse' : ''}`} />
+                    <span>{isUploadingProd3d ? 'Enviando 3D...' : 'Enviar Arquivo .GLB / .GLTF'}</span>
                     <input
                       type="file"
                       accept=".glb,.gltf"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        const isGlb = file.name.toLowerCase().endsWith('.glb');
-                        const isGltf = file.name.toLowerCase().endsWith('.gltf');
-                        const blobUrl = URL.createObjectURL(file);
-                        registerModelFile(blobUrl, file);
-                        if (editingProductId) {
-                          registerModelFile(editingProductId, file);
-                        }
-                        setProdModel3dUrl(blobUrl);
-                        setProdModel3dFormat(isGltf ? 'gltf' : 'glb');
-                        setProdModel3dStatus('ready');
-                        showToast(`Arquivo "${file.name}" pronto para visualização 3D.`);
-                      }}
+                      disabled={isUploadingProd3d}
+                      onChange={handleProdModalFileUpload3D}
                       className="hidden"
                     />
                   </label>
 
                   {prodModel3dUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleOpen3dPreview({
-                          id: editingProductId || 'temp-preview',
-                          code: prodCode,
-                          name: prodName || 'Móvel em Edição',
-                          category: prodCategory,
-                          manufacturerId: prodManufacturerId,
-                          shortDescription: prodShortDesc,
-                          fullDescription: prodFullDesc,
-                          dimensions: { 
-                            widthCm: Number(prodWidth) || 0, 
-                            heightCm: Number(prodHeight) || 0, 
-                            depthCm: Number(prodDepth) || 0 
-                          },
-                          materials: prodMaterials.split(',').map((m) => m.trim()),
-                          finishes: prodFinishes.split(',').map((f) => f.trim()),
-                          images: [prodImages.split(',')[0]],
-                          price: Number(prodPrice) || 0,
-                          model_3d_url: prodModel3dUrl,
-                          model_3d_format: prodModel3dFormat,
-                          model_3d_status: prodModel3dStatus,
-                          environment: 'living',
-                          style: 'contemporary',
-                          inStock: prodInStock,
-                          leadTimeWeeks: Number(prodLeadTime) || 4,
-                          published: true,
-                          createdAt: new Date().toISOString(),
-                        });
-                      }}
-                      className="px-3 py-1.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <Box className="w-3.5 h-3.5 text-[#A58A60]" />
-                      <span>Testar Prévia 3D Agora</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProdModel3dUrl('');
+                          setProdModel3dStatus('none');
+                        }}
+                        className="px-2.5 py-1.5 text-red-700 hover:bg-red-50 rounded font-medium flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remover 3D</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleOpen3dPreview({
+                            id: editingProductId || 'temp-preview',
+                            code: prodCode,
+                            name: prodName || 'Móvel em Edição',
+                            category: prodCategory,
+                            manufacturerId: prodManufacturerId,
+                            shortDescription: prodShortDesc,
+                            fullDescription: prodFullDesc,
+                            dimensions: {
+                              widthCm: Number(prodWidth) || 0,
+                              heightCm: Number(prodHeight) || 0,
+                              depthCm: Number(prodDepth) || 0,
+                            },
+                            materials: prodMaterials.split(',').map((m) => m.trim()),
+                            finishes: prodFinishes.split(',').map((f) => f.trim()),
+                            images:
+                              prodImagesList.length > 0
+                                ? prodImagesList
+                                : ['/src/assets/images/oro_sofa_verona_1794251819128.jpg'],
+                            price: Number(prodPrice) || 0,
+                            model_3d_url: prodModel3dUrl,
+                            model_3d_format: prodModel3dFormat,
+                            model_3d_status: prodModel3dStatus,
+                            environment: 'living',
+                            style: 'contemporary',
+                            inStock: prodInStock,
+                            leadTimeWeeks: Number(prodLeadTime) || 4,
+                            published: true,
+                            createdAt: new Date().toISOString(),
+                          });
+                        }}
+                        className="px-3 py-1.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Box className="w-3.5 h-3.5 text-[#A58A60]" />
+                        <span>Testar Prévia 3D Agora</span>
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -2425,19 +2895,26 @@ export const AdminPanel: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#F7F6F2]">
+              </div>
+
+              <div className="px-6 py-4 flex items-center justify-end gap-3 border-t border-[#D9D1C5]/60 shrink-0 bg-[#F7F6F2]/60">
                 <button
                   type="button"
                   onClick={() => setProductModalOpen(false)}
-                  className="px-4 py-2 text-xs text-[#77746F] cursor-pointer"
+                  className="px-4 py-2 text-xs text-[#77746F] hover:text-[#242424] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium transition-colors cursor-pointer"
+                  disabled={isUploadingProdImages || isUploadingProdSkp || isUploadingProd3d}
+                  className="px-6 py-2.5 bg-[#242424] hover:bg-[#A58A60] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs uppercase tracking-wider rounded font-medium transition-colors cursor-pointer"
                 >
-                  {editingProductId ? 'Salvar Alterações' : 'Publicar Produto'}
+                  {isUploadingProdImages || isUploadingProdSkp || isUploadingProd3d
+                    ? 'Aguarde o envio...'
+                    : editingProductId
+                      ? 'Salvar Alterações'
+                      : 'Publicar Produto'}
                 </button>
               </div>
             </form>
@@ -2470,7 +2947,7 @@ export const AdminPanel: React.FC = () => {
             </div>
 
             {/* 3D Viewer in Modal */}
-            <div className="w-full h-[360px] sm:h-[450px] flex-1 min-h-[260px]">
+            <div className="w-full h-[400px] sm:h-[480px] flex-1 min-h-[300px]">
               <FurnitureViewer3D
                 productId={previewProduct.id}
                 modelUrl={previewProduct.model_3d_url}
@@ -2479,6 +2956,7 @@ export const AdminPanel: React.FC = () => {
                 productCategory={previewProduct.category}
                 initialFinishName={previewProduct.finishes[0]}
                 availableFinishes={previewProduct.finishes}
+                className="h-full"
               />
             </div>
 
@@ -3020,12 +3498,16 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               <div>
-                <label className="block uppercase text-[#77746F] mb-1 font-medium">Imagem de Capa (Disco ou URL)</label>
+                <label className="block uppercase text-[#77746F] mb-1 font-medium">Imagem de Capa (Envie uma foto ou informe URL)</label>
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
                     value={catImage}
-                    onChange={(e) => setCatImage(e.target.value)}
+                    onChange={(e) => {
+                      setCatImage(e.target.value);
+                      setCatImageError(null);
+                    }}
+                    placeholder="Envie uma foto ao lado ou cole uma URL..."
                     className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] font-mono text-xs"
                   />
                   <label className="px-3 py-2.5 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded cursor-pointer font-medium text-xs flex items-center gap-1.5 transition-colors shrink-0 shadow-xs">
@@ -3040,10 +3522,28 @@ export const AdminPanel: React.FC = () => {
                     />
                   </label>
                 </div>
-                {catImage && (
-                  <div className="mt-2 w-20 h-14 rounded border border-[#D9D1C5] overflow-hidden bg-[#F7F6F2]">
-                    <img src={catImage} alt="Prévia da categoria" className="w-full h-full object-cover" />
+                {catImageError && (
+                  <p className="mt-1.5 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded px-2.5 py-1.5">
+                    {catImageError}
+                  </p>
+                )}
+                {catImage ? (
+                  <div className="mt-2 flex items-center gap-3">
+                    <div className="w-24 h-16 rounded border border-[#D9D1C5] overflow-hidden bg-[#F7F6F2] shrink-0">
+                      <img src={catImage} alt="Prévia da categoria" className="w-full h-full object-cover" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCatImage('')}
+                      className="text-xs text-red-600 hover:underline cursor-pointer"
+                    >
+                      Remover imagem
+                    </button>
                   </div>
+                ) : (
+                  <p className="mt-1.5 text-[11px] text-[#77746F]">
+                    Nenhuma imagem selecionada. Clique em <strong>Upload Foto</strong> para escolher uma imagem do seu computador.
+                  </p>
                 )}
               </div>
 
@@ -3057,9 +3557,10 @@ export const AdminPanel: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium cursor-pointer"
+                  disabled={isUploadingCatImage}
+                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium cursor-pointer disabled:opacity-50"
                 >
-                  Salvar Categoria
+                  {isUploadingCatImage ? 'Enviando Foto...' : 'Salvar Categoria'}
                 </button>
               </div>
             </form>
@@ -3156,6 +3657,19 @@ export const AdminPanel: React.FC = () => {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel}
+        variant={confirmState?.variant}
+        onConfirm={() => {
+          if (confirmState) {
+            return confirmState.onConfirm();
+          }
+        }}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 };

@@ -32,16 +32,16 @@ export const PortalComparator: React.FC = () => {
           <div className="space-y-1">
             <button
               onClick={() => setCurrentView('portal-dashboard')}
-              className="print:hidden flex items-center gap-1.5 text-xs text-[#77746F] hover:text-[#242424] transition-colors mb-2 cursor-pointer"
+              className="print:hidden flex items-center gap-1.5 text-sm text-[#5A5752] hover:text-[#242424] transition-colors mb-2 cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Voltar ao Dashboard</span>
+              <ArrowLeft className="w-4 h-4" />
+              <span>Voltar à Área Inicial</span>
             </button>
             <h1 className="font-serif text-3xl sm:text-4xl text-[#242424] font-normal tracking-tight">
-              Matriz Comparativa de Mobiliário
+              Comparador de Móveis
             </h1>
-            <p className="text-xs text-[#77746F] font-light">
-              Análise comparativa de proporções, matérias-primas, acabamentos e valores comerciais.
+            <p className="text-sm text-[#5A5752]">
+              Compare até 4 móveis lado a lado para ver diferenças de medidas, materiais, acabamentos e preços.
             </p>
           </div>
 
@@ -50,14 +50,14 @@ export const PortalComparator: React.FC = () => {
               <>
                 <button
                   onClick={handlePrintMatrix}
-                  className="px-3.5 py-2 border border-[#D9D1C5] hover:bg-white text-xs text-[#242424] rounded transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="px-4 py-2.5 border border-[#D9D1C5] hover:bg-white text-xs text-[#242424] font-medium rounded transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
-                  <Printer className="w-3.5 h-3.5 text-[#A58A60]" />
-                  <span>Imprimir Matriz</span>
+                  <Printer className="w-4 h-4 text-[#8C734B]" />
+                  <span>Imprimir Comparação</span>
                 </button>
                 <button
                   onClick={clearComparator}
-                  className="px-3.5 py-2 border border-[#D9D1C5] hover:bg-white text-xs text-[#77746F] hover:text-red-600 rounded transition-colors cursor-pointer"
+                  className="px-4 py-2.5 border border-[#D9D1C5] hover:bg-white text-xs text-[#5A5752] hover:text-red-600 font-medium rounded transition-colors cursor-pointer"
                 >
                   Limpar Todos
                 </button>
@@ -65,45 +65,45 @@ export const PortalComparator: React.FC = () => {
             )}
             <button
               onClick={() => setCurrentView('catalog')}
-              className="px-4 py-2 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium transition-colors cursor-pointer shadow-xs"
+              className="px-4 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium transition-colors cursor-pointer shadow-xs"
             >
-              Adicionar Peças
+              Adicionar Móveis
             </button>
           </div>
         </div>
 
         {comparedProducts.length === 0 ? (
           <div className="bg-white p-12 rounded border border-[#D9D1C5]/60 text-center space-y-4">
-            <Scale className="w-10 h-10 text-[#A58A60] mx-auto opacity-70" />
-            <h3 className="font-serif text-2xl text-[#242424]">Nenhuma peça na matriz</h3>
-            <p className="text-xs text-[#77746F] max-w-md mx-auto leading-relaxed">
-              Adicione até 4 móveis para confrontar dimensões técnicas, tecidos, pedras nobres e prazos de fabricação.
+            <Scale className="w-10 h-10 text-[#A58A60] mx-auto opacity-80" />
+            <h3 className="font-serif text-2xl text-[#242424]">Nenhum móvel selecionado para comparar</h3>
+            <p className="text-sm text-[#5A5752] max-w-md mx-auto leading-relaxed">
+              Escolha até 4 móveis no catálogo para comparar medidas, tecidos, madeiras, prazos de entrega e preços lado a lado.
             </p>
             <button
               onClick={() => setCurrentView('catalog')}
-              className="px-6 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium cursor-pointer transition-colors"
+              className="px-6 py-3 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium cursor-pointer transition-colors"
             >
               Explorar Coleção ORO CASA
             </button>
           </div>
         ) : (
           <div className="bg-white rounded border border-[#D9D1C5]/60 shadow-xs overflow-x-auto print:shadow-none print:border-none">
-            <table className="w-full text-xs border-collapse">
+            <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="border-b border-[#D9D1C5]/40 bg-[#F7F6F2]/50">
-                  <th className="p-4 text-left font-semibold uppercase text-[#77746F] tracking-wider w-44 shrink-0 text-[10px]">
-                    Especificação Técnica
+                  <th className="p-4 text-left font-semibold uppercase text-[#5A5752] tracking-wider w-44 shrink-0 text-xs">
+                    Informações
                   </th>
                   {comparedProducts.map((p) => (
                     <th key={p.id} className="p-4 text-left min-w-[240px] max-w-[280px]">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="text-[10px] text-[#A58A60] uppercase tracking-wider font-mono">{p.code}</div>
+                          <div className="text-xs text-[#8C734B] uppercase tracking-wider font-mono">{p.code}</div>
                           <div className="font-serif text-lg text-[#242424] font-medium pt-0.5">{p.name}</div>
                         </div>
                         <button
                           onClick={() => removeFromComparator(p.id)}
-                          className="print:hidden text-[#77746F] hover:text-red-600 p-1 rounded cursor-pointer"
+                          className="print:hidden text-[#5A5752] hover:text-red-600 p-1 rounded cursor-pointer"
                           title="Remover da comparação"
                         >
                           <X className="w-4 h-4" />
@@ -116,10 +116,10 @@ export const PortalComparator: React.FC = () => {
                     <th key={idx} className="print:hidden p-4 min-w-[200px] text-center border-l border-[#F7F6F2]">
                       <button
                         onClick={() => setCurrentView('catalog')}
-                        className="w-full h-24 border-2 border-dashed border-[#D9D1C5] rounded flex flex-col items-center justify-center text-[#77746F] hover:border-[#A58A60] hover:text-[#242424] transition-colors p-3 cursor-pointer"
+                        className="w-full h-24 border-2 border-dashed border-[#D9D1C5] rounded flex flex-col items-center justify-center text-[#5A5752] hover:border-[#A58A60] hover:text-[#242424] transition-colors p-3 cursor-pointer"
                       >
-                        <Plus className="w-4 h-4 mb-1 text-[#A58A60]" />
-                        <span className="text-[11px]">Adicionar Peça</span>
+                        <Plus className="w-4 h-4 mb-1 text-[#8C734B]" />
+                        <span className="text-xs font-medium">Adicionar Móvel</span>
                       </button>
                     </th>
                   ))}
@@ -129,7 +129,7 @@ export const PortalComparator: React.FC = () => {
               <tbody className="divide-y divide-[#F7F6F2]">
                 {/* Row: Photography */}
                 <tr>
-                  <td className="p-4 font-semibold text-[#77746F] bg-[#F7F6F2]/30">Fotografia</td>
+                  <td className="p-4 font-semibold text-[#5A5752] bg-[#F7F6F2]/30 text-xs uppercase tracking-wider">Foto</td>
                   {comparedProducts.map((p) => (
                     <td key={p.id} className="p-4">
                       <div
@@ -152,7 +152,7 @@ export const PortalComparator: React.FC = () => {
 
                 {/* Row: Preço Profissional */}
                 <tr>
-                  <td className="p-4 font-semibold text-[#77746F] bg-[#F7F6F2]/30">Valor Tabela Fábrica</td>
+                  <td className="p-4 font-semibold text-[#5A5752] bg-[#F7F6F2]/30 text-xs uppercase tracking-wider">Valor Tabela</td>
                   {comparedProducts.map((p) => (
                     <td key={p.id} className="p-4 font-mono font-semibold text-[#242424] text-sm tabular-nums">
                       {formatBRL(p.price)}
@@ -165,7 +165,7 @@ export const PortalComparator: React.FC = () => {
 
                 {/* Row: Categoria */}
                 <tr>
-                  <td className="p-4 font-semibold text-[#77746F] bg-[#F7F6F2]/30">Linha / Categoria</td>
+                  <td className="p-4 font-semibold text-[#5A5752] bg-[#F7F6F2]/30 text-xs uppercase tracking-wider">Categoria</td>
                   {comparedProducts.map((p) => {
                     const cat = categories.find((c) => c.id === p.category);
                     return (
@@ -181,12 +181,12 @@ export const PortalComparator: React.FC = () => {
 
                 {/* Row: Dimensões */}
                 <tr>
-                  <td className="p-4 font-semibold text-[#77746F] bg-[#F7F6F2]/30">Dimensões (L × A × P)</td>
+                  <td className="p-4 font-semibold text-[#5A5752] bg-[#F7F6F2]/30 text-xs uppercase tracking-wider">Medidas (L × A × P)</td>
                   {comparedProducts.map((p) => (
                     <td key={p.id} className="p-4 font-mono text-[#242424] tabular-nums">
                       {formatDimensions(p.dimensions)}
                       {p.dimensions.seatHeightCm && (
-                        <div className="text-[10px] text-[#77746F] pt-0.5">
+                        <div className="text-xs text-[#5A5752] pt-0.5">
                           Altura do assento: {p.dimensions.seatHeightCm} cm
                         </div>
                       )}
@@ -199,12 +199,12 @@ export const PortalComparator: React.FC = () => {
 
                 {/* Row: Materiais Nobres */}
                 <tr>
-                  <td className="p-4 font-semibold text-[#77746F] bg-[#F7F6F2]/30">Composição Material</td>
+                  <td className="p-4 font-semibold text-[#5A5752] bg-[#F7F6F2]/30 text-xs uppercase tracking-wider">Materiais</td>
                   {comparedProducts.map((p) => (
-                    <td key={p.id} className="p-4 text-[#77746F] space-y-1">
+                    <td key={p.id} className="p-4 text-[#5A5752] space-y-1">
                       {p.materials.map((m, i) => (
                         <div key={i} className="flex items-center gap-1.5">
-                          <span className="w-1 h-1 rounded-full bg-[#A58A60]" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#A58A60] shrink-0" />
                           <span>{m}</span>
                         </div>
                       ))}
@@ -217,12 +217,12 @@ export const PortalComparator: React.FC = () => {
 
                 {/* Row: Acabamentos */}
                 <tr>
-                  <td className="p-4 font-semibold text-[#77746F] bg-[#F7F6F2]/30">Opções de Acabamento</td>
+                  <td className="p-4 font-semibold text-[#5A5752] bg-[#F7F6F2]/30 text-xs uppercase tracking-wider">Opções de Acabamento</td>
                   {comparedProducts.map((p) => (
-                    <td key={p.id} className="p-4 text-[#77746F]">
-                      <div className="flex flex-wrap gap-1">
+                    <td key={p.id} className="p-4 text-[#242424]">
+                      <div className="flex flex-wrap gap-1.5">
                         {p.finishes.map((f, i) => (
-                          <span key={i} className="text-[10px] bg-[#F7F6F2] px-2 py-0.5 rounded border border-[#D9D1C5]/50">
+                          <span key={i} className="text-xs bg-[#F7F6F2] px-2.5 py-0.5 rounded border border-[#D9D1C5]/60">
                             {f}
                           </span>
                         ))}
@@ -236,13 +236,13 @@ export const PortalComparator: React.FC = () => {
 
                 {/* Row: Prazo de Fabricação */}
                 <tr>
-                  <td className="p-4 font-semibold text-[#77746F] bg-[#F7F6F2]/30">Prazo de Produção</td>
+                  <td className="p-4 font-semibold text-[#5A5752] bg-[#F7F6F2]/30 text-xs uppercase tracking-wider">Prazo de Entrega</td>
                   {comparedProducts.map((p) => (
                     <td key={p.id} className="p-4 text-[#242424]">
                       {p.inStock ? (
                         <span className="text-emerald-700 font-medium">Pronta Entrega Showroom</span>
                       ) : (
-                        <span>{p.leadTimeWeeks} semanas artesanais</span>
+                        <span>{p.leadTimeWeeks} semanas para produção</span>
                       )}
                     </td>
                   ))}
@@ -253,20 +253,20 @@ export const PortalComparator: React.FC = () => {
 
                 {/* Row: Ações */}
                 <tr className="print:hidden">
-                  <td className="p-4 font-semibold text-[#77746F] bg-[#F7F6F2]/30">Ações de Projeto</td>
+                  <td className="p-4 font-semibold text-[#5A5752] bg-[#F7F6F2]/30 text-xs uppercase tracking-wider">Ações</td>
                   {comparedProducts.map((p) => (
                     <td key={p.id} className="p-4 space-y-2">
                       <button
                         onClick={() => navigateToProduct(p.id)}
-                        className="w-full py-2 bg-[#242424] hover:bg-[#A58A60] text-white rounded text-xs uppercase tracking-wider font-medium transition-colors cursor-pointer"
+                        className="w-full py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded text-xs uppercase tracking-wider font-medium transition-colors cursor-pointer"
                       >
                         Ver Detalhes
                       </button>
                       <button
                         onClick={() => downloadProductSkpFile(p, showToast)}
-                        className="w-full py-1.5 border border-[#D9D1C5] hover:border-[#242424] text-xs text-[#242424] rounded flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        className="w-full py-2 border border-[#D9D1C5] hover:border-[#242424] text-xs text-[#242424] rounded flex items-center justify-center gap-1.5 transition-colors cursor-pointer font-medium"
                       >
-                        <Download className="w-3 h-3" />
+                        <Download className="w-3.5 h-3.5" />
                         <span>Baixar SketchUp</span>
                       </button>
                     </td>

@@ -15,12 +15,17 @@ import {
   clearSessionCookie,
   createOnboardingToken,
   createSessionToken,
+  generateResetCode,
   getGoogleOAuthConfig,
+  getResendConfig,
+  hashPassword,
+  hashResetSecret,
   requireAdmin,
   requireAuth,
   resolveGoogleRedirectUri,
   setSessionCookie,
   verifyOnboardingToken,
+  verifyPassword,
   type AuthenticatedRequest,
 } from './auth.ts';
 
@@ -495,18 +500,134 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
     }
   });
 
+  function resolveAppBaseUrl(req: express.Request): string {
+    const appUrl = process.env.APP_URL?.trim();
+    if (appUrl && appUrl !== 'MY_APP_URL' && appUrl.startsWith('http')) {
+      return appUrl.replace(/\/+$/, '');
+    }
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    if (originHeader.startsWith('http')) {
+      return originHeader.replace(/\/+$/, '');
+    }
+    const protoHeader =
+      typeof req.headers['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'] : req.protocol;
+    const host = req.get('host') || 'localhost:3000';
+    return `${protoHeader || 'http'}://${host}`;
+  }
+
+  function escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  // Email + password registration
+  app.post('/api/auth/register', jsonParser, (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const db = getDatabase();
+      const body = (req.body || {}) as {
+        name?: string;
+        email?: string;
+        password?: string;
+        professionalType?: string;
+        phone?: string;
+        company?: string;
+      };
+
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+      const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+      const company = typeof body.company === 'string' ? body.company.trim() : '';
+
+      if (!name || !email || !email.includes('@')) {
+        res.status(400).json({ success: false, error: 'Nome completo e e-mail válido são obrigatórios.' });
+        return;
+      }
+
+      if (password.length < 6) {
+        res.status(400).json({ success: false, error: 'A senha deve ter pelo menos 6 caracteres.' });
+        return;
+      }
+
+      if (body.professionalType !== 'architect' && body.professionalType !== 'seller') {
+        res.status(400).json({
+          success: false,
+          error: 'Selecione sua área de atuação: Arquiteto ou Vendedor.',
+        });
+        return;
+      }
+
+      const existing = db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').get(email) as DbUserRow | undefined;
+      if (existing) {
+        if (existing.status === 'blocked') {
+          res.status(403).json({ success: false, error: 'Esta conta está bloqueada pela administração.' });
+          return;
+        }
+        if (existing.password_hash) {
+          res.status(409).json({
+            success: false,
+            error: 'Este e-mail já possui uma conta cadastrada. Faça login ou clique em "Esqueceu a senha?".',
+          });
+          return;
+        }
+        res.status(409).json({
+          success: false,
+          error: 'Este e-mail já está vinculado ao login Google. Entre com o Google ou use "Esqueceu a senha?" para criar uma senha.',
+        });
+        return;
+      }
+
+      const userId = `usr-${crypto.randomUUID().slice(0, 10)}`;
+      const now = new Date().toISOString();
+      const passwordHash = hashPassword(password);
+
+      db.prepare(
+        `INSERT INTO users (id, name, email, phone, professional_type, role, company, status, password_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, 'user', ?, 'active', ?, ?)`
+      ).run(
+        userId,
+        name,
+        email,
+        phone || null,
+        body.professionalType,
+        company || null,
+        passwordHash,
+        now
+      );
+
+      const created = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as unknown as DbUserRow;
+      const token = createSessionToken(created.id);
+      setSessionCookie(req, res, token);
+
+      res.status(201).json({
+        success: true,
+        token,
+        user: serializeUserRow(created),
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Erro ao criar conta.';
+      res.status(500).json({ success: false, error: msg });
+    }
+  });
+
   app.post('/api/auth/login', jsonParser, (req: AuthenticatedRequest, res: Response) => {
     const db = getDatabase();
-    const body = (req.body || {}) as { email?: string };
+    const body = (req.body || {}) as { email?: string; password?: string };
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    if (!email) {
-      res.status(400).json({ success: false, error: 'Informe o e-mail cadastrado.' });
+    const password = typeof body.password === 'string' ? body.password : '';
+
+    if (!email || !password) {
+      res.status(400).json({ success: false, error: 'Informe seu e-mail e sua senha.' });
       return;
     }
 
     const user = db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').get(email) as DbUserRow | undefined;
     if (!user) {
-      res.status(401).json({ success: false, error: 'E-mail não localizado. Utilize o acesso Google ou crie seu perfil.' });
+      res.status(401).json({ success: false, error: 'E-mail ou senha incorretos.' });
       return;
     }
     if (user.status === 'blocked') {
@@ -518,9 +639,246 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
       return;
     }
 
+    if (!user.password_hash) {
+      res.status(401).json({
+        success: false,
+        error: 'Esta conta ainda não possui senha definida. Entre com o Google ou clique em "Esqueceu a senha?" para criar uma senha.',
+      });
+      return;
+    }
+
+    if (!verifyPassword(password, user.password_hash)) {
+      res.status(401).json({ success: false, error: 'E-mail ou senha incorretos.' });
+      return;
+    }
+
     const token = createSessionToken(user.id);
     setSessionCookie(req, res, token);
     res.json({ success: true, token, user: serializeUserRow(user) });
+  });
+
+  app.post('/api/auth/forgot-password', jsonParser, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const db = getDatabase();
+      const body = (req.body || {}) as { email?: string };
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+
+      if (!email || !email.includes('@')) {
+        res.status(400).json({ success: false, error: 'Informe um endereço de e-mail válido.' });
+        return;
+      }
+
+      const resend = getResendConfig();
+      if (!resend.configured) {
+        res.status(503).json({
+          success: false,
+          error: 'Envio de e-mail ainda não configurado no servidor (defina RESEND_API_KEY).',
+        });
+        return;
+      }
+
+      const user = db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').get(email) as DbUserRow | undefined;
+
+      if (!user || user.status === 'blocked') {
+        res.json({
+          success: true,
+          message: 'Se o e-mail estiver cadastrado, enviamos um código de 6 dígitos e um link para redefinir sua senha.',
+        });
+        return;
+      }
+
+      const rawToken = crypto.randomBytes(32).toString('base64url');
+      const code = generateResetCode();
+      const tokenHash = hashResetSecret(rawToken);
+      const codeHash = hashResetSecret(`${user.id}:${code}`);
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const expiresIso = new Date(now.getTime() + 30 * 60 * 1000).toISOString();
+
+      // Invalidate any previous unused reset tokens for this user
+      db.prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL').run(
+        nowIso,
+        user.id
+      );
+
+      db.prepare(
+        `INSERT INTO password_reset_tokens (id, user_id, token_hash, code_hash, expires_at, used_at, created_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?)`
+      ).run(`prt-${crypto.randomUUID().slice(0, 12)}`, user.id, tokenHash, codeHash, expiresIso, nowIso);
+
+      const baseUrl = resolveAppBaseUrl(req);
+      const resetLink = `${baseUrl}/?resetToken=${encodeURIComponent(rawToken)}`;
+      const safeName = escapeHtml(user.name);
+
+      const emailHtml = `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #F7F6F2; padding: 32px 16px; color: #242424;">
+          <div style="max-width: 520px; margin: 0 auto; background-color: #FFFFFF; border: 1px solid #D9D1C5; border-radius: 6px; padding: 32px;">
+            <div style="text-align: center; border-bottom: 1px solid #EFECE6; padding-bottom: 20px; margin-bottom: 24px;">
+              <div style="font-size: 22px; letter-spacing: 0.25em; font-weight: 600; color: #242424;">ORO CASA</div>
+              <div style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #8C734B; margin-top: 4px;">Recuperação de Senha</div>
+            </div>
+
+            <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px;">Olá, <strong>${safeName}</strong>.</p>
+            <p style="font-size: 14px; line-height: 1.6; color: #5A5752; margin: 0 0 20px;">
+              Recebemos uma solicitação para criar ou redefinir a senha da sua conta na ORO CASA. Use o código abaixo na tela de recuperação ou clique no botão:
+            </p>
+
+            <div style="background-color: #F7F6F2; border: 1px solid #D9D1C5; border-radius: 6px; padding: 18px; text-align: center; margin-bottom: 24px;">
+              <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.15em; color: #5A5752; margin-bottom: 6px;">Código de Verificação</div>
+              <div style="font-size: 30px; font-weight: 700; letter-spacing: 0.3em; color: #242424; font-family: monospace;">${code}</div>
+            </div>
+
+            <div style="text-align: center; margin-bottom: 24px;">
+              <a href="${resetLink}" style="display: inline-block; background-color: #242424; color: #FFFFFF; text-decoration: none; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; padding: 13px 26px; border-radius: 4px;">
+                Redefinir Minha Senha
+              </a>
+            </div>
+
+            <p style="font-size: 12px; line-height: 1.5; color: #77746F; margin: 0;">
+              Este código e o link são válidos por <strong>30 minutos</strong>. Se você não solicitou a alteração, pode ignorar este e-mail com segurança.
+            </p>
+          </div>
+        </div>
+      `;
+
+      const resendResponse = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resend.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: resend.fromEmail,
+          to: [user.email],
+          subject: 'Código para redefinir sua senha — ORO CASA',
+          html: emailHtml,
+          text: `Olá, ${user.name}.\n\nUse o código ${code} para redefinir sua senha na ORO CASA ou acesse: ${resetLink}\n\nEste código expira em 30 minutos.`,
+        }),
+      });
+
+      if (!resendResponse.ok) {
+        const resendError = (await resendResponse.json().catch(() => ({}))) as { message?: string; error?: string };
+        console.error('Erro ao enviar e-mail pelo Resend:', resendError);
+        res.status(502).json({
+          success: false,
+          error: resendError.message || resendError.error || 'Não foi possível enviar o e-mail de recuperação pelo Resend.',
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: 'Enviamos um código de 6 dígitos e um link de recuperação para o seu e-mail.',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Erro ao processar recuperação de senha.';
+      res.status(500).json({ success: false, error: msg });
+    }
+  });
+
+  app.post('/api/auth/reset-password', jsonParser, (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const db = getDatabase();
+      const body = (req.body || {}) as {
+        token?: string;
+        email?: string;
+        code?: string;
+        newPassword?: string;
+      };
+
+      const rawToken = typeof body.token === 'string' ? body.token.trim() : '';
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+      if (newPassword.length < 6) {
+        res.status(400).json({ success: false, error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+        return;
+      }
+
+      interface ResetRow {
+        id: string;
+        user_id: string;
+        expires_at: string;
+        used_at: string | null;
+      }
+
+      let resetRow: ResetRow | undefined;
+
+      if (rawToken) {
+        const tokenHash = hashResetSecret(rawToken);
+        resetRow = db
+          .prepare('SELECT id, user_id, expires_at, used_at FROM password_reset_tokens WHERE token_hash = ? AND used_at IS NULL')
+          .get(tokenHash) as ResetRow | undefined;
+      } else if (email && code) {
+        const targetUser = db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)').get(email) as { id: string } | undefined;
+        if (targetUser) {
+          const codeHash = hashResetSecret(`${targetUser.id}:${code}`);
+          resetRow = db
+            .prepare(
+              'SELECT id, user_id, expires_at, used_at FROM password_reset_tokens WHERE user_id = ? AND code_hash = ? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1'
+            )
+            .get(targetUser.id, codeHash) as ResetRow | undefined;
+        }
+      } else {
+        res.status(400).json({
+          success: false,
+          error: 'Informe seu e-mail e o código de 6 dígitos recebido, ou utilize o link do e-mail.',
+        });
+        return;
+      }
+
+      if (!resetRow) {
+        res.status(400).json({
+          success: false,
+          error: 'Código ou link inválido ou já utilizado. Solicite uma nova recuperação.',
+        });
+        return;
+      }
+
+      if (new Date(resetRow.expires_at).getTime() < Date.now()) {
+        res.status(400).json({
+          success: false,
+          error: 'Este código ou link expirou. Solicite uma nova recuperação de senha.',
+        });
+        return;
+      }
+
+      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(resetRow.user_id) as DbUserRow | undefined;
+      if (!user || user.status === 'blocked') {
+        res.status(403).json({ success: false, error: 'Conta não encontrada ou bloqueada.' });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const newHash = hashPassword(newPassword);
+
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newHash, user.id);
+      db.prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL').run(
+        nowIso,
+        user.id
+      );
+
+      if (user.status === 'active') {
+        const sessionToken = createSessionToken(user.id);
+        setSessionCookie(req, res, sessionToken);
+        res.json({
+          success: true,
+          token: sessionToken,
+          user: serializeUserRow(user),
+          message: 'Senha redefinida com sucesso!',
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: 'Senha redefinida com sucesso!',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Erro ao redefinir a senha.';
+      res.status(500).json({ success: false, error: msg });
+    }
   });
 
   app.post('/api/auth/demo-switch', jsonParser, (req: AuthenticatedRequest, res: Response) => {

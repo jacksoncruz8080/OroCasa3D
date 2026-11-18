@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { uploadImageAsset } from '../../lib/storageService.ts';
 import { Library, LibraryVisibility, ProfessionalType } from '../../types/index.ts';
@@ -66,6 +66,7 @@ export const MyAccountView: React.FC = () => {
   const [libVisibility, setLibVisibility] = useState<LibraryVisibility>('private');
   const [isSavingLib, setIsSavingLib] = useState(false);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const libBackdropDownRef = useRef(false);
 
   // Delete confirmation state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -96,8 +97,8 @@ export const MyAccountView: React.FC = () => {
           <User className="w-8 h-8 text-[#A58A60] mx-auto" />
           <div className="space-y-2">
             <h1 className="font-serif text-2xl text-[#242424]">Minha Conta</h1>
-            <p className="text-xs text-[#77746F] font-light">
-              Faça login com sua conta Google ou credencial cadastrada para gerenciar seus dados, perfil profissional e bibliotecas pessoais.
+            <p className="text-sm text-[#5A5752] leading-relaxed">
+              Entre com sua conta Google ou e-mail cadastrado para gerenciar seus dados, seu perfil e suas bibliotecas pessoais.
             </p>
           </div>
           <button
@@ -239,20 +240,20 @@ export const MyAccountView: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <div className="text-[10px] uppercase tracking-[0.25em] text-[#A58A60] font-semibold">
+              <div className="text-xs uppercase tracking-[0.22em] text-[#8C734B] font-semibold">
                 Minha Conta · Área Pessoal
               </div>
               <h1 className="font-serif text-2xl sm:text-3xl text-[#242424] font-normal">
                 {currentUser.name}
               </h1>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[#77746F]">
+              <div className="flex flex-wrap items-center gap-2 text-sm text-[#5A5752]">
                 <span>{currentUser.email}</span>
                 <span>·</span>
                 <span className="text-[#242424] font-medium">{profLabel}</span>
                 {currentUser.role === 'admin' && (
                   <>
                     <span>·</span>
-                    <span className="text-[#A58A60] font-medium">Administrador Oficial</span>
+                    <span className="text-[#8C734B] font-medium">Administrador Oficial</span>
                   </>
                 )}
               </div>
@@ -264,55 +265,55 @@ export const MyAccountView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setCurrentView('admin-dashboard')}
-                className="px-4 py-2 border border-[#D9D1C5] hover:border-[#A58A60] text-[#242424] text-xs uppercase tracking-wider rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="px-4 py-2.5 border border-[#D9D1C5] hover:border-[#A58A60] text-[#242424] text-xs uppercase tracking-wider rounded flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Shield className="w-3.5 h-3.5 text-[#A58A60]" />
+                <Shield className="w-4 h-4 text-[#8C734B]" />
                 <span>Painel Admin</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setCurrentView('catalog')}
-              className="px-4 py-2 border border-[#D9D1C5] hover:border-[#242424] text-[#242424] text-xs uppercase tracking-wider rounded transition-colors cursor-pointer"
+              className="px-4 py-2.5 border border-[#D9D1C5] hover:border-[#242424] text-[#242424] text-xs uppercase tracking-wider rounded transition-colors cursor-pointer"
             >
               Explorar Catálogo
             </button>
             <button
               type="button"
               onClick={logout}
-              className="px-4 py-2 border border-red-200 hover:bg-red-50 text-red-700 text-xs uppercase tracking-wider rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-4 py-2.5 border border-red-200 hover:bg-red-50 text-red-700 text-xs uppercase tracking-wider rounded flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-4 h-4" />
               <span>Sair da Conta</span>
             </button>
           </div>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-2 border-b border-[#D9D1C5]/60">
+        <div className="flex items-center gap-2 border-b border-[#D9D1C5]/60 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('libraries')}
-            className={`px-5 py-3 text-xs uppercase tracking-[0.14em] font-medium border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+            className={`px-5 py-3 text-xs sm:text-sm uppercase tracking-[0.12em] font-medium border-b-2 transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap ${
               activeTab === 'libraries'
                 ? 'border-[#A58A60] text-[#242424]'
-                : 'border-transparent text-[#77746F] hover:text-[#242424]'
+                : 'border-transparent text-[#5A5752] hover:text-[#242424]'
             }`}
           >
-            <BookOpen className="w-3.5 h-3.5" />
+            <BookOpen className="w-4 h-4" />
             <span>Minhas Bibliotecas ({myLibraries.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
-            className={`px-5 py-3 text-xs uppercase tracking-[0.14em] font-medium border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+            className={`px-5 py-3 text-xs sm:text-sm uppercase tracking-[0.12em] font-medium border-b-2 transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap ${
               activeTab === 'profile'
                 ? 'border-[#A58A60] text-[#242424]'
-                : 'border-transparent text-[#77746F] hover:text-[#242424]'
+                : 'border-transparent text-[#5A5752] hover:text-[#242424]'
             }`}
           >
-            <User className="w-3.5 h-3.5" />
+            <User className="w-4 h-4" />
             <span>Meus Dados & Perfil Profissional</span>
           </button>
         </div>
@@ -321,16 +322,16 @@ export const MyAccountView: React.FC = () => {
         {activeTab === 'libraries' && (
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
+              <div className="space-y-1">
                 <h2 className="font-serif text-2xl text-[#242424]">Minhas Bibliotecas</h2>
-                <p className="text-xs text-[#77746F] font-light">
-                  Organize coleções de produtos do catálogo oficial. Bibliotecas públicas aparecem na página Bibliotecas; privadas são visíveis somente para você.
+                <p className="text-sm text-[#5A5752]">
+                  Monte pastas com os móveis favoritos do catálogo. As bibliotecas públicas ficam visíveis na página Bibliotecas; as privadas só você pode ver.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={openCreateLibraryModal}
-                className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
+                className="px-5 py-3 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Criar Biblioteca</span>
@@ -341,8 +342,8 @@ export const MyAccountView: React.FC = () => {
               <div className="bg-white rounded border border-[#D9D1C5]/60 p-12 text-center space-y-4">
                 <BookOpen className="w-8 h-8 text-[#A58A60] mx-auto" />
                 <h3 className="font-serif text-2xl text-[#242424]">Nenhuma biblioteca criada ainda</h3>
-                <p className="text-xs text-[#77746F] max-w-md mx-auto font-light">
-                  Crie sua primeira biblioteca para salvar peças favoritas, organizar especificações por ambiente e compartilhar com clientes.
+                <p className="text-sm text-[#5A5752] max-w-md mx-auto leading-relaxed">
+                  Crie sua primeira biblioteca para guardar móveis favoritos, organizar listas por ambiente e compartilhar com clientes.
                 </p>
                 <button
                   type="button"
@@ -370,15 +371,15 @@ export const MyAccountView: React.FC = () => {
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                         />
-                        <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-xs text-[10px] uppercase tracking-wider font-medium text-[#242424] flex items-center gap-1 shadow-xs">
+                        <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-xs text-xs uppercase tracking-wider font-medium text-[#242424] flex items-center gap-1 shadow-xs">
                           {lib.visibility === 'public' ? (
                             <>
-                              <Globe className="w-3 h-3 text-[#A58A60]" />
+                              <Globe className="w-3.5 h-3.5 text-[#8C734B]" />
                               <span>Pública</span>
                             </>
                           ) : (
                             <>
-                              <Lock className="w-3 h-3 text-[#242424]" />
+                              <Lock className="w-3.5 h-3.5 text-[#242424]" />
                               <span>Privada</span>
                             </>
                           )}
@@ -386,20 +387,20 @@ export const MyAccountView: React.FC = () => {
                       </div>
 
                       <div className="p-5 space-y-2">
-                        <div className="flex items-center justify-between text-[11px] text-[#77746F]">
+                        <div className="flex items-center justify-between text-xs text-[#5A5752]">
                           <span>
-                            {lib.productCount} {lib.productCount === 1 ? 'produto' : 'produtos'}
+                            {lib.productCount} {lib.productCount === 1 ? 'móvel' : 'móveis'}
                           </span>
                           <span>{new Date(lib.updatedAt).toLocaleDateString('pt-BR')}</span>
                         </div>
                         <h3
                           onClick={() => navigateToLibrary(lib.id, false)}
-                          className="font-serif text-xl text-[#242424] hover:text-[#A58A60] transition-colors cursor-pointer"
+                          className="font-serif text-xl text-[#242424] hover:text-[#8C734B] transition-colors cursor-pointer"
                         >
                           {lib.name}
                         </h3>
                         {lib.description && (
-                          <p className="text-xs text-[#77746F] font-light line-clamp-2">
+                          <p className="text-sm text-[#5A5752] line-clamp-2">
                             {lib.description}
                           </p>
                         )}
@@ -411,14 +412,14 @@ export const MyAccountView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => navigateToLibrary(lib.id, false)}
-                          className="px-3 py-2 bg-[#242424] hover:bg-[#A58A60] text-white rounded font-medium text-center transition-colors cursor-pointer"
+                          className="px-3 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded font-medium text-center transition-colors cursor-pointer"
                         >
-                          Gerenciar Peças
+                          Gerenciar Móveis
                         </button>
                         <button
                           type="button"
                           onClick={() => openEditLibraryModal(lib)}
-                          className="px-3 py-2 border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          className="px-3 py-2.5 border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                           <span>Editar</span>
@@ -433,7 +434,7 @@ export const MyAccountView: React.FC = () => {
                               visibility: lib.visibility === 'public' ? 'private' : 'public',
                             })
                           }
-                          className="text-[11px] text-[#77746F] hover:text-[#242424] underline cursor-pointer"
+                          className="text-xs text-[#5A5752] hover:text-[#242424] underline cursor-pointer"
                         >
                           {lib.visibility === 'public' ? 'Mudar para Privada' : 'Tornar Pública'}
                         </button>
@@ -443,9 +444,9 @@ export const MyAccountView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => navigateToLibrary(lib.id, true)}
-                              className="text-[11px] text-[#A58A60] hover:underline flex items-center gap-1 cursor-pointer"
+                              className="text-xs text-[#8C734B] hover:underline flex items-center gap-1 cursor-pointer"
                             >
-                              <Eye className="w-3 h-3" />
+                              <Eye className="w-3.5 h-3.5" />
                               <span>Ver como visitante</span>
                             </button>
                           )}
@@ -457,14 +458,14 @@ export const MyAccountView: React.FC = () => {
                                   await deleteLibrary(lib.id);
                                   setConfirmDeleteId(null);
                                 }}
-                                className="text-[11px] text-red-700 font-semibold underline cursor-pointer"
+                                className="text-xs text-red-700 font-semibold underline cursor-pointer"
                               >
                                 Confirmar
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(null)}
-                                className="text-[11px] text-[#77746F] cursor-pointer"
+                                className="text-xs text-[#5A5752] cursor-pointer"
                               >
                                 Cancelar
                               </button>
@@ -473,9 +474,9 @@ export const MyAccountView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(lib.id)}
-                              className="text-[11px] text-red-600 hover:underline flex items-center gap-1 cursor-pointer"
+                              className="text-xs text-red-600 hover:underline flex items-center gap-1 cursor-pointer"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                               <span>Excluir</span>
                             </button>
                           )}
@@ -494,18 +495,18 @@ export const MyAccountView: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             <form
               onSubmit={handleSaveProfile}
-              className="lg:col-span-8 bg-white rounded border border-[#D9D1C5]/60 p-6 sm:p-8 space-y-6 shadow-xs text-xs"
+              className="lg:col-span-8 bg-white rounded border border-[#D9D1C5]/60 p-6 sm:p-8 space-y-6 shadow-xs text-sm"
             >
               <div className="border-b border-[#F7F6F2] pb-4">
                 <h2 className="font-serif text-2xl text-[#242424]">Meus Dados e Perfil Profissional</h2>
-                <p className="text-xs text-[#77746F] font-light mt-1">
-                  Estas informações identificam você em suas bibliotecas públicas e ferramentas comerciais da ORO CASA.
+                <p className="text-sm text-[#5A5752] mt-1">
+                  Essas informações identificam você nas suas bibliotecas públicas e nas ferramentas de atendimento da ORO CASA.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                  <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                     Nome Completo *
                   </label>
                   <input
@@ -513,24 +514,24 @@ export const MyAccountView: React.FC = () => {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                   />
                 </div>
 
                 <div>
-                  <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                  <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                     E-mail (Google / Conta)
                   </label>
                   <input
                     type="email"
                     disabled
                     value={currentUser.email}
-                    className="w-full p-2.5 bg-[#EFECE6] border border-[#D9D1C5]/60 rounded text-[#77746F] cursor-not-allowed"
+                    className="w-full p-2.5 bg-[#EFECE6] border border-[#D9D1C5]/60 rounded text-[#5A5752] text-sm cursor-not-allowed"
                   />
                 </div>
 
                 <div>
-                  <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                  <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                     Telefone (opcional)
                   </label>
                   <input
@@ -538,12 +539,12 @@ export const MyAccountView: React.FC = () => {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="(65) 99999-9999"
-                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                   />
                 </div>
 
                 <div>
-                  <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                  <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                     Escritório / Empresa
                   </label>
                   <input
@@ -551,14 +552,14 @@ export const MyAccountView: React.FC = () => {
                     value={company}
                     onChange={(e) => setCompany(e.target.value)}
                     placeholder="Nome do escritório ou loja"
-                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                   />
                 </div>
               </div>
 
               {/* Professional Type Selector */}
               <div className="space-y-2 pt-2">
-                <label className="block uppercase text-[10px] tracking-wider text-[#77746F] font-medium">
+                <label className="block uppercase text-xs tracking-wider text-[#5A5752] font-medium">
                   Meu Perfil Profissional *
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -571,12 +572,12 @@ export const MyAccountView: React.FC = () => {
                         : 'border-[#D9D1C5] bg-white hover:border-[#242424]'
                     }`}
                   >
-                    <div className="flex items-center gap-2 font-medium text-[#242424]">
-                      <Compass className="w-4 h-4 text-[#A58A60]" />
+                    <div className="flex items-center gap-2 font-medium text-[#242424] text-sm">
+                      <Compass className="w-4 h-4 text-[#8C734B]" />
                       <span>Arquiteto(a) / Designer</span>
                     </div>
-                    <p className="text-[11px] text-[#77746F] mt-1 font-light">
-                      Especificação de peças, bibliotecas para clientes e download de ativos 3D.
+                    <p className="text-xs text-[#5A5752] mt-1 leading-relaxed">
+                      Escolha de móveis, listas para clientes e download de blocos 3D.
                     </p>
                   </button>
 
@@ -589,12 +590,12 @@ export const MyAccountView: React.FC = () => {
                         : 'border-[#D9D1C5] bg-white hover:border-[#242424]'
                     }`}
                   >
-                    <div className="flex items-center gap-2 font-medium text-[#242424]">
-                      <Briefcase className="w-4 h-4 text-[#A58A60]" />
+                    <div className="flex items-center gap-2 font-medium text-[#242424] text-sm">
+                      <Briefcase className="w-4 h-4 text-[#8C734B]" />
                       <span>Vendedor(a) / Consultor</span>
                     </div>
-                    <p className="text-[11px] text-[#77746F] mt-1 font-light">
-                      Curadorias comerciais, tabelas de atendimento e apresentações personalizadas.
+                    <p className="text-xs text-[#5A5752] mt-1 leading-relaxed">
+                      Listas de móveis para clientes, tabelas de valores e apresentações personalizadas.
                     </p>
                   </button>
                 </div>
@@ -603,7 +604,7 @@ export const MyAccountView: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {professionalType === 'architect' && (
                   <div>
-                    <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                    <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                       Registro CAU / CREA
                     </label>
                     <input
@@ -611,13 +612,13 @@ export const MyAccountView: React.FC = () => {
                       value={caurcau}
                       onChange={(e) => setCaurcau(e.target.value)}
                       placeholder="Ex: CAU A142890-MT"
-                      className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                      className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                     />
                   </div>
                 )}
 
                 <div>
-                  <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                  <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                     Cidade
                   </label>
                   <input
@@ -625,12 +626,12 @@ export const MyAccountView: React.FC = () => {
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     placeholder="Cuiabá"
-                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                   />
                 </div>
 
                 <div>
-                  <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                  <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                     UF
                   </label>
                   <input
@@ -639,13 +640,13 @@ export const MyAccountView: React.FC = () => {
                     value={stateUf}
                     onChange={(e) => setStateUf(e.target.value.toUpperCase())}
                     placeholder="MT"
-                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                   Foto de Perfil
                 </label>
                 <div className="flex items-center gap-3">
@@ -654,13 +655,13 @@ export const MyAccountView: React.FC = () => {
                     value={avatarUrl}
                     onChange={(e) => setAvatarUrl(e.target.value)}
                     placeholder="URL da foto ou envie uma imagem"
-                    className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                    className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                   />
-                  <label className="px-3 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors">
+                  <label className="px-3.5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors text-xs uppercase tracking-wider font-medium">
                     {isUploadingAvatar ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
-                      <Upload className="w-3.5 h-3.5" />
+                      <Upload className="w-4 h-4" />
                     )}
                     <span>Enviar Foto</span>
                     <input
@@ -677,9 +678,9 @@ export const MyAccountView: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSavingProfile}
-                  className="px-6 py-3 bg-[#242424] hover:bg-[#A58A60] text-white uppercase tracking-wider font-medium rounded flex items-center gap-2 transition-colors cursor-pointer"
+                  className="px-6 py-3 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-2 transition-colors cursor-pointer"
                 >
-                  {isSavingProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {isSavingProfile && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>Salvar Dados Cadastrais</span>
                 </button>
               </div>
@@ -689,15 +690,15 @@ export const MyAccountView: React.FC = () => {
             <div className="lg:col-span-4 space-y-4">
               <div className="bg-white rounded border border-[#D9D1C5]/60 p-6 space-y-3">
                 <h3 className="font-serif text-lg text-[#242424]">Privacidade & Segurança</h3>
-                <p className="text-xs text-[#77746F] font-light leading-relaxed">
-                  A privacidade das suas bibliotecas é validada diretamente pelo servidor. Coleções definidas como <strong>Privadas</strong> nunca são indexadas ou acessadas por visitantes ou outros profissionais.
+                <p className="text-sm text-[#5A5752] leading-relaxed">
+                  Suas bibliotecas privadas são protegidas: apenas você consegue visualizar as pastas marcadas como <strong>Privadas</strong>.
                 </p>
               </div>
 
               <div className="bg-white rounded border border-[#D9D1C5]/60 p-6 space-y-3">
                 <h3 className="font-serif text-lg text-[#242424]">Catálogo Oficial</h3>
-                <p className="text-xs text-[#77746F] font-light leading-relaxed">
-                  Todos os móveis adicionados às suas bibliotecas permanecem vinculados ao catálogo oficial da ORO CASA, garantindo fidelidade técnica de dimensões, materiais e modelos 3D.
+                <p className="text-sm text-[#5A5752] leading-relaxed">
+                  Todos os móveis salvos nas suas bibliotecas ficam sempre atualizados com as medidas, materiais e modelos 3D oficiais da ORO CASA.
                 </p>
               </div>
             </div>
@@ -709,11 +710,18 @@ export const MyAccountView: React.FC = () => {
       {libModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto"
-          onClick={() => setLibModalOpen(false)}
+          onMouseDown={(e) => {
+            libBackdropDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (libBackdropDownRef.current && e.target === e.currentTarget) {
+              setLibModalOpen(false);
+            }
+            libBackdropDownRef.current = false;
+          }}
         >
           <div
             className="bg-white rounded max-w-lg w-full max-h-[90vh] overflow-y-auto border border-[#D9D1C5] shadow-2xl p-6 sm:p-8 space-y-5 my-auto"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-[#D9D1C5]/40 pb-3">
               <h3 className="font-serif text-2xl text-[#242424]">
@@ -722,15 +730,15 @@ export const MyAccountView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLibModalOpen(false)}
-                className="text-[#77746F] hover:text-[#242424] cursor-pointer"
+                className="text-[#5A5752] hover:text-[#242424] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveLibrary} className="space-y-4 text-xs">
+            <form onSubmit={handleSaveLibrary} className="space-y-4 text-sm">
               <div>
-                <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                   Nome da Biblioteca *
                 </label>
                 <input
@@ -738,26 +746,26 @@ export const MyAccountView: React.FC = () => {
                   required
                   value={libName}
                   onChange={(e) => setLibName(e.target.value)}
-                  placeholder="Ex: Casa Goiabeiras — Mobiliário Solto"
-                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                  placeholder="Ex: Casa Goiabeiras — Sala de Estar"
+                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                 />
               </div>
 
               <div>
-                <label className="block uppercase text-[10px] tracking-wider text-[#77746F] mb-1 font-medium">
+                <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
                   Descrição
                 </label>
                 <textarea
                   rows={3}
                   value={libDesc}
                   onChange={(e) => setLibDesc(e.target.value)}
-                  placeholder="Descreva a proposta estética ou ambiente desta coleção..."
-                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                  placeholder="Descreva o estilo ou o ambiente desta lista..."
+                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                 />
               </div>
 
               <div className="space-y-2">
-                <label className="block uppercase text-[10px] tracking-wider text-[#77746F] font-medium">
+                <label className="block uppercase text-xs tracking-wider text-[#5A5752] font-medium">
                   Imagem de Capa
                 </label>
                 <div className="aspect-[16/9] rounded overflow-hidden bg-[#EFECE6] border border-[#D9D1C5]">
@@ -774,15 +782,15 @@ export const MyAccountView: React.FC = () => {
                     value={libCover}
                     onChange={(e) => setLibCover(e.target.value)}
                     placeholder="URL da imagem de capa"
-                    className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                    className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                   />
-                  <label className="px-3 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors">
+                  <label className="px-3 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors text-xs uppercase tracking-wider font-medium">
                     {isUploadingCover ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
-                      <Upload className="w-3.5 h-3.5" />
+                      <Upload className="w-4 h-4" />
                     )}
-                    <span>Upload</span>
+                    <span>Enviar Foto</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -808,7 +816,7 @@ export const MyAccountView: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                <label className="block uppercase text-[10px] tracking-wider text-[#77746F] font-medium">
+                <label className="block uppercase text-xs tracking-wider text-[#5A5752] font-medium">
                   Configuração de Privacidade
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -821,11 +829,11 @@ export const MyAccountView: React.FC = () => {
                         : 'border-[#D9D1C5] bg-[#F7F6F2] text-[#242424]'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 font-medium">
-                      <Lock className="w-3.5 h-3.5" />
+                    <div className="flex items-center gap-1.5 font-medium text-sm">
+                      <Lock className="w-4 h-4" />
                       <span>Privada</span>
                     </div>
-                    <p className="text-[10px] opacity-80 mt-0.5">Somente você visualiza</p>
+                    <p className="text-xs opacity-85 mt-0.5">Somente você vê</p>
                   </button>
 
                   <button
@@ -837,11 +845,11 @@ export const MyAccountView: React.FC = () => {
                         : 'border-[#D9D1C5] bg-[#F7F6F2] text-[#242424]'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 font-medium">
-                      <Globe className="w-3.5 h-3.5" />
+                    <div className="flex items-center gap-1.5 font-medium text-sm">
+                      <Globe className="w-4 h-4" />
                       <span>Pública</span>
                     </div>
-                    <p className="text-[10px] opacity-80 mt-0.5">Aberta em Bibliotecas</p>
+                    <p className="text-xs opacity-85 mt-0.5">Aberta em Bibliotecas</p>
                   </button>
                 </div>
               </div>
@@ -850,16 +858,16 @@ export const MyAccountView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setLibModalOpen(false)}
-                  className="px-4 py-2 text-[#77746F] hover:text-[#242424] cursor-pointer"
+                  className="px-4 py-2 text-sm text-[#5A5752] hover:text-[#242424] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingLib}
-                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white uppercase tracking-wider font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  {isSavingLib && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {isSavingLib && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>{editingLibrary ? 'Salvar Alterações' : 'Criar Biblioteca'}</span>
                 </button>
               </div>

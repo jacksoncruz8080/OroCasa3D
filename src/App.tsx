@@ -6,6 +6,7 @@ import { Hero } from './components/public/Hero.tsx';
 import { CategoriesSection } from './components/public/CategoriesSection.tsx';
 import { EditorialSection } from './components/public/EditorialSection.tsx';
 import { FeaturedProducts } from './components/public/FeaturedProducts.tsx';
+import { LibrariesHighlightSection } from './components/public/LibrariesHighlightSection.tsx';
 import { ProfessionalCallout } from './components/public/ProfessionalCallout.tsx';
 import { CatalogView } from './components/public/CatalogView.tsx';
 import { ProductDetailView } from './components/public/ProductDetailView.tsx';
@@ -30,7 +31,7 @@ import { Check, Shield, UserCheck, X } from 'lucide-react';
 import { UserRole } from './types/index.ts';
 
 const AppContent: React.FC = () => {
-  const { currentView, setCurrentView, currentUser, switchDemoRole, toastMessage } = useApp();
+  const { currentView, setCurrentView, currentUser, switchDemoRole, toastMessage, dismissToast } = useApp();
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F6F2] text-[#242424] selection:bg-[#D9D1C5]">
@@ -45,6 +46,7 @@ const AppContent: React.FC = () => {
             <CategoriesSection />
             <EditorialSection />
             <FeaturedProducts />
+            <LibrariesHighlightSection />
             <ProfessionalCallout />
           </>
         )}
@@ -185,9 +187,21 @@ const AppContent: React.FC = () => {
 
       {/* Elegant Toast Notifications */}
       {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-[#242424] text-white px-4 py-3 rounded shadow-2xl border border-[#A58A60] text-xs flex items-center gap-2.5 animate-in fade-in slide-in-from-top-2 duration-200">
-          <Check className="w-4 h-4 text-[#A58A60]" />
-          <span>{toastMessage}</span>
+        <div
+          role="status"
+          className="fixed top-24 right-4 sm:right-6 z-[80] max-w-sm bg-[#242424] text-white pl-4 pr-2.5 py-3 rounded shadow-2xl border border-[#A58A60] text-xs sm:text-sm flex items-center gap-2.5 animate-in fade-in slide-in-from-top-2 duration-200"
+        >
+          <Check className="w-4 h-4 text-[#A58A60] shrink-0" />
+          <span className="leading-snug flex-1">{toastMessage}</span>
+          <button
+            type="button"
+            onClick={dismissToast}
+            aria-label="Fechar aviso"
+            title="Fechar aviso"
+            className="p-1 text-white/75 hover:text-white hover:bg-white/10 rounded transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
     </div>

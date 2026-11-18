@@ -14,6 +14,7 @@ import {
   Edit2
 } from 'lucide-react';
 import { formatBRL } from '../../utils/calculations.ts';
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 
 export const ProjectDetailView: React.FC = () => {
   const { 
@@ -37,6 +38,7 @@ export const ProjectDetailView: React.FC = () => {
   const [addItemModalOpen, setAddItemModalOpen] = useState(false);
   const [addRoomModalOpen, setAddRoomModalOpen] = useState(false);
   const [newRoomTitle, setNewRoomTitle] = useState('');
+  const [roomToDelete, setRoomToDelete] = useState<{ id: string; name: string } | null>(null);
 
   const [selectedProductId, setSelectedProductId] = useState<string>(products[0]?.id || '');
   const [itemQuantity, setItemQuantity] = useState<number>(1);
@@ -46,10 +48,10 @@ export const ProjectDetailView: React.FC = () => {
   if (!project) {
     return (
       <div className="py-20 text-center space-y-4">
-        <p className="text-sm text-[#77746F]">Projeto não localizado.</p>
+        <p className="text-sm text-[#5A5752]">Projeto não localizado.</p>
         <button 
           onClick={() => setCurrentView('portal-projects')} 
-          className="px-4 py-2 bg-[#242424] text-white text-xs uppercase tracking-wider rounded"
+          className="px-4 py-2 bg-[#242424] text-white text-xs uppercase tracking-wider rounded cursor-pointer"
         >
           Voltar aos Projetos
         </button>
@@ -121,18 +123,18 @@ export const ProjectDetailView: React.FC = () => {
           <div className="space-y-1.5">
             <button
               onClick={() => setCurrentView('portal-projects')}
-              className="flex items-center gap-1.5 text-xs text-[#77746F] hover:text-[#242424] transition-colors mb-1 cursor-pointer"
+              className="flex items-center gap-1.5 text-sm text-[#5A5752] hover:text-[#242424] transition-colors mb-1 cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-4 h-4" />
               <span>Voltar aos Projetos</span>
             </button>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] uppercase tracking-wider text-[#A58A60] font-semibold">
+              <span className="text-xs uppercase tracking-wider text-[#8C734B] font-semibold">
                 Cliente: {project.clientName}
               </span>
               <span className="text-[#D9D1C5]">·</span>
-              <span className="text-[10px] text-[#77746F]">
+              <span className="text-xs text-[#5A5752]">
                 Arquiteto: {project.architectName}
               </span>
             </div>
@@ -141,14 +143,14 @@ export const ProjectDetailView: React.FC = () => {
               {project.name}
             </h1>
 
-            <p className="text-xs text-[#77746F] max-w-xl font-light leading-relaxed">
+            <p className="text-sm text-[#5A5752] max-w-xl leading-relaxed">
               {project.description}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 self-start md:self-auto">
             <div className="text-left md:text-right bg-white p-3 px-4 rounded border border-[#D9D1C5]/60 shadow-xs">
-              <span className="text-[10px] uppercase tracking-wider text-[#77746F] block">
+              <span className="text-xs uppercase tracking-wider text-[#5A5752] block">
                 Total Estimado ({totalItemsCount} peças)
               </span>
               <span className="font-mono text-xl font-semibold text-[#242424] tabular-nums">
@@ -161,7 +163,7 @@ export const ProjectDetailView: React.FC = () => {
               className="px-5 py-3 bg-[#A58A60] hover:bg-[#8C734B] text-white text-xs uppercase tracking-wider rounded font-medium transition-colors flex items-center gap-2 cursor-pointer shadow-xs"
             >
               <FileText className="w-4 h-4" />
-              <span>Gerar Proposta Comercial</span>
+              <span>Gerar Orçamento</span>
             </button>
           </div>
         </div>
@@ -176,12 +178,12 @@ export const ProjectDetailView: React.FC = () => {
                 className={`px-4 py-2.5 text-xs uppercase tracking-wider rounded font-medium transition-colors whitespace-nowrap flex items-center gap-2 cursor-pointer ${
                   activeRoom?.id === room.id
                     ? 'bg-[#242424] text-white shadow-xs'
-                    : 'bg-white text-[#77746F] hover:text-[#242424] border border-[#D9D1C5]/50'
+                    : 'bg-white text-[#5A5752] hover:text-[#242424] border border-[#D9D1C5]/50'
                 }`}
               >
                 <span>{room.name}</span>
-                <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
-                  activeRoom?.id === room.id ? 'bg-white/20 text-white' : 'bg-[#F7F6F2] text-[#A58A60]'
+                <span className={`text-xs font-mono px-1.5 py-0.2 rounded ${
+                  activeRoom?.id === room.id ? 'bg-white/20 text-white' : 'bg-[#F7F6F2] text-[#8C734B]'
                 }`}>
                   {room.items.length}
                 </span>
@@ -191,9 +193,9 @@ export const ProjectDetailView: React.FC = () => {
 
           <button
             onClick={() => setAddRoomModalOpen(true)}
-            className="px-3.5 py-2 border border-dashed border-[#D9D1C5] hover:border-[#242424] bg-white text-xs text-[#77746F] hover:text-[#242424] rounded font-medium whitespace-nowrap flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="px-3.5 py-2 border border-dashed border-[#D9D1C5] hover:border-[#242424] bg-white text-xs text-[#5A5752] hover:text-[#242424] rounded font-medium whitespace-nowrap flex items-center gap-1.5 cursor-pointer shrink-0"
           >
-            <Plus className="w-3.5 h-3.5 text-[#A58A60]" />
+            <Plus className="w-3.5 h-3.5 text-[#8C734B]" />
             <span>Novo Ambiente</span>
           </button>
         </div>
@@ -204,20 +206,16 @@ export const ProjectDetailView: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="font-serif text-2xl text-[#242424]">{activeRoom.name}</h3>
-                <p className="text-xs text-[#77746F]">
-                  Móveis soltos especificados para compor a ambientação deste espaço.
+                <p className="text-sm text-[#5A5752]">
+                  Móveis escolhidos para compor este ambiente.
                 </p>
               </div>
 
               <div className="flex items-center gap-2">
                 {project.rooms.length > 1 && (
                   <button
-                    onClick={() => {
-                      if (confirm(`Remover o ambiente "${activeRoom.name}" e suas peças?`)) {
-                        deleteRoomFromProject(project.id, activeRoom.id);
-                      }
-                    }}
-                    className="px-3 py-2 text-xs text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                    onClick={() => setRoomToDelete({ id: activeRoom.id, name: activeRoom.name })}
+                    className="px-3 py-2 text-xs text-red-700 hover:bg-red-50 rounded transition-colors cursor-pointer font-medium"
                   >
                     Excluir Ambiente
                   </button>
@@ -235,16 +233,16 @@ export const ProjectDetailView: React.FC = () => {
 
             {activeRoom.items.length === 0 ? (
               <div className="bg-white p-12 rounded border border-[#D9D1C5]/60 text-center space-y-4">
-                <Box className="w-10 h-10 text-[#A58A60] mx-auto opacity-70" />
+                <Box className="w-10 h-10 text-[#A58A60] mx-auto opacity-80" />
                 <h4 className="font-serif text-2xl text-[#242424]">Nenhum móvel em {activeRoom.name}</h4>
-                <p className="text-xs text-[#77746F] max-w-sm mx-auto leading-relaxed">
-                  Adicione sofás, mesas, cadeiras ou complementos para começar a ambientar este cômodo.
+                <p className="text-sm text-[#5A5752] max-w-sm mx-auto leading-relaxed">
+                  Adicione sofás, mesas, cadeiras ou complementos para começar a montar este cômodo.
                 </p>
                 <button
                   onClick={() => handleOpenAddItem(activeRoom.id)}
                   className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium cursor-pointer transition-colors"
                 >
-                  Especificar Primeira Peça
+                  Adicionar Primeiro Móvel
                 </button>
               </div>
             ) : (
@@ -267,54 +265,54 @@ export const ProjectDetailView: React.FC = () => {
                             className="w-20 h-20 rounded object-cover bg-[#EFECE6] shrink-0 border border-[#D9D1C5]/40"
                           />
                           <div className="space-y-1">
-                            <span className="text-[10px] text-[#A58A60] uppercase tracking-wider font-mono">
+                            <span className="text-xs text-[#8C734B] uppercase tracking-wider font-mono">
                               {product.code}
                             </span>
                             <h4
                               onClick={() => navigateToProduct(product.id)}
-                              className="font-serif text-lg text-[#242424] font-medium hover:text-[#A58A60] cursor-pointer"
+                              className="font-serif text-lg text-[#242424] font-medium hover:text-[#8C734B] cursor-pointer"
                             >
                               {product.name}
                             </h4>
-                            <div className="font-mono text-xs font-semibold text-[#242424] tabular-nums">
+                            <div className="font-mono text-sm font-semibold text-[#242424] tabular-nums">
                               {formatBRL(product.price * item.quantity)}
                             </div>
                           </div>
                         </div>
 
-                        <div className="text-xs space-y-1.5 pt-3 border-t border-[#F7F6F2]">
-                          <div className="flex items-center justify-between text-[#77746F]">
+                        <div className="text-sm space-y-1.5 pt-3 border-t border-[#F7F6F2]">
+                          <div className="flex items-center justify-between text-[#5A5752]">
                             <span>Quantidade:</span>
                             <strong className="text-[#242424]">{item.quantity} un.</strong>
                           </div>
 
                           {item.finishSelected && (
-                            <div className="flex items-center justify-between text-[#77746F]">
+                            <div className="flex items-center justify-between text-[#5A5752]">
                               <span>Acabamento:</span>
                               <strong className="text-[#242424]">{item.finishSelected}</strong>
                             </div>
                           )}
 
                           {item.notes && (
-                            <div className="text-[11px] text-[#77746F] italic bg-[#F7F6F2] p-2 rounded">
+                            <div className="text-xs text-[#5A5752] italic bg-[#F7F6F2] p-2 rounded">
                               "{item.notes}"
                             </div>
                           )}
                         </div>
                       </div>
 
-                      <div className="pt-3 border-t border-[#F7F6F2] flex items-center justify-between text-xs">
+                      <div className="pt-3 border-t border-[#F7F6F2] flex items-center justify-between text-sm">
                         <button
                           onClick={() => navigateToProduct(product.id)}
-                          className="text-[#242424] hover:text-[#A58A60] flex items-center gap-1 font-medium cursor-pointer"
+                          className="text-[#242424] hover:text-[#8C734B] flex items-center gap-1 font-medium cursor-pointer"
                         >
-                          <span>Ficha Técnica</span>
-                          <ChevronRight className="w-3 h-3" />
+                          <span>Ver Detalhes</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
                         </button>
 
                         <button
                           onClick={() => removeProductFromProjectRoom(project.id, activeRoom.id, item.id)}
-                          className="text-gray-400 hover:text-red-600 flex items-center gap-1 text-[11px] cursor-pointer"
+                          className="text-[#5A5752] hover:text-red-600 flex items-center gap-1 text-xs cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>Remover</span>
@@ -332,7 +330,7 @@ export const ProjectDetailView: React.FC = () => {
       {/* Modal: Adicionar Peça */}
       {addItemModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded max-w-md w-full p-6 space-y-5 border border-[#D9D1C5] shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 border border-[#D9D1C5] shadow-2xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-[#F7F6F2] pb-3">
               <h3 className="font-serif text-xl text-[#242424]">Adicionar Peça a {activeRoom?.name}</h3>
               <button onClick={() => setAddItemModalOpen(false)} className="text-gray-400 hover:text-black">
@@ -340,9 +338,9 @@ export const ProjectDetailView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleConfirmAddItem} className="space-y-4 text-xs">
+            <form onSubmit={handleConfirmAddItem} className="space-y-4 text-sm">
               <div>
-                <label className="block uppercase text-[#77746F] text-[10px] tracking-wider mb-1 font-medium">
+                <label className="block uppercase text-[#5A5752] text-xs tracking-wider mb-1 font-medium">
                   Móvel ORO CASA:
                 </label>
                 <select
@@ -354,7 +352,7 @@ export const ProjectDetailView: React.FC = () => {
                       setFinishSelected(prod.finishes[0] || '');
                     }
                   }}
-                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-sm text-[#242424]"
                 >
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -366,13 +364,13 @@ export const ProjectDetailView: React.FC = () => {
 
               {chosenProduct && (
                 <div>
-                  <label className="block uppercase text-[#77746F] text-[10px] tracking-wider mb-1 font-medium">
+                  <label className="block uppercase text-[#5A5752] text-xs tracking-wider mb-1 font-medium">
                     Acabamento:
                   </label>
                   <select
                     value={finishSelected}
                     onChange={(e) => setFinishSelected(e.target.value)}
-                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                    className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-sm text-[#242424]"
                   >
                     {chosenProduct.finishes.map((f) => (
                       <option key={f} value={f}>
@@ -384,15 +382,15 @@ export const ProjectDetailView: React.FC = () => {
               )}
 
               <div>
-                <label className="block uppercase text-[#77746F] text-[10px] tracking-wider mb-1 font-medium">
-                  Observações Técnicas / Layout:
+                <label className="block uppercase text-[#5A5752] text-xs tracking-wider mb-1 font-medium">
+                  Observações (opcional):
                 </label>
                 <textarea
                   rows={2}
                   value={itemNotes}
                   onChange={(e) => setItemNotes(e.target.value)}
                   placeholder="Ex: Centralizado no painel de TV; almofadas soltas em bouclé..."
-                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-sm text-[#242424]"
                 />
               </div>
 
@@ -400,13 +398,13 @@ export const ProjectDetailView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setAddItemModalOpen(false)}
-                  className="px-4 py-2 border border-[#D9D1C5] rounded text-[#77746F]"
+                  className="px-4 py-2 border border-[#D9D1C5] rounded text-sm text-[#5A5752] hover:text-[#242424] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium transition-colors"
+                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium transition-colors cursor-pointer"
                 >
                   Inserir no Ambiente
                 </button>
@@ -419,17 +417,17 @@ export const ProjectDetailView: React.FC = () => {
       {/* Modal: Adicionar Novo Ambiente ao Projeto */}
       {addRoomModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded max-w-sm w-full p-6 space-y-4 border border-[#D9D1C5] shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 border border-[#D9D1C5] shadow-2xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-[#F7F6F2] pb-2">
               <h3 className="font-serif text-lg text-[#242424]">Novo Ambiente</h3>
-              <button onClick={() => setAddRoomModalOpen(false)} className="text-gray-400 hover:text-black">
+              <button onClick={() => setAddRoomModalOpen(false)} className="text-[#5A5752] hover:text-black cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateRoom} className="space-y-4 text-xs">
+            <form onSubmit={handleCreateRoom} className="space-y-4 text-sm">
               <div>
-                <label className="block uppercase text-[#77746F] text-[10px] tracking-wider mb-1 font-medium">
+                <label className="block uppercase text-[#5A5752] text-xs tracking-wider mb-1 font-medium">
                   Nome do Ambiente:
                 </label>
                 <input
@@ -438,7 +436,7 @@ export const ProjectDetailView: React.FC = () => {
                   value={newRoomTitle}
                   onChange={(e) => setNewRoomTitle(e.target.value)}
                   placeholder="Ex: Home Theater, Adega, Hall Social"
-                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424]"
+                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-sm text-[#242424]"
                 />
               </div>
 
@@ -446,13 +444,13 @@ export const ProjectDetailView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setAddRoomModalOpen(false)}
-                  className="px-3 py-1.5 border border-[#D9D1C5] rounded text-[#77746F]"
+                  className="px-3.5 py-2 border border-[#D9D1C5] rounded text-sm text-[#5A5752] hover:text-[#242424] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded font-medium uppercase tracking-wider text-[11px]"
+                  className="px-4 py-2 bg-[#242424] hover:bg-[#A58A60] text-white rounded font-medium uppercase tracking-wider text-xs cursor-pointer"
                 >
                   Adicionar
                 </button>
@@ -461,6 +459,21 @@ export const ProjectDetailView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(roomToDelete)}
+        title="Excluir ambiente"
+        message={roomToDelete ? `Remover o ambiente "${roomToDelete.name}" e todas as suas peças especificadas?` : ''}
+        confirmLabel="Excluir Ambiente"
+        variant="danger"
+        onConfirm={() => {
+          if (roomToDelete) {
+            deleteRoomFromProject(project.id, roomToDelete.id);
+            setRoomToDelete(null);
+          }
+        }}
+        onCancel={() => setRoomToDelete(null)}
+      />
     </div>
   );
 };

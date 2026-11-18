@@ -29,16 +29,16 @@ export const EditorialSection: React.FC = () => {
 
           {/* Editorial Message (5 cols) */}
           <div className="lg:col-span-5 space-y-6 lg:pl-6">
-            <span className="text-[11px] uppercase tracking-[0.3em] text-[#A58A60] font-semibold">
-              Curadoria de Mobiliário Solto
+            <span className="text-xs uppercase tracking-[0.25em] text-[#8C734B] font-semibold">
+              Seleção de Mobiliário Solto
             </span>
             <blockquote className="font-serif text-2xl sm:text-3xl lg:text-4xl text-[#242424] font-normal leading-[1.3] text-balance">
               “Peças escolhidas para compor ambientes com identidade, equilíbrio e sofisticação.”
             </blockquote>
-            <p className="text-xs sm:text-sm text-[#77746F] leading-relaxed font-light">
-              Nossa produção une a alta precisão da engenharia com a sensibilidade da manufatura artesanal. Cada peça nasce da fusão de mármores nobres levigados, madeiras maciças de manejo responsável e couros de curtimento vegetal selecionados a dedo.
+            <p className="text-sm sm:text-base text-[#5A5752] leading-relaxed font-normal">
+              Nossa produção une a alta precisão da engenharia com a sensibilidade do trabalho artesanal. Cada peça nasce da união de mármores nobres, madeiras maciças de origem responsável e couros selecionados.
             </p>
-            <div className="pt-2 text-[11px] tracking-[0.2em] text-[#242424] uppercase font-medium border-t border-[#D9D1C5]/60">
+            <div className="pt-3 text-xs tracking-[0.18em] text-[#242424] uppercase font-medium border-t border-[#D9D1C5]/60">
               Showroom ORO casa — Cuiabá, MT
             </div>
           </div>

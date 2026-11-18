@@ -15,10 +15,13 @@ import {
   AlertTriangle,
   RefreshCw,
   X,
-  Check
+  Check,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 import { 
   LUXURY_FINISH_PRESETS, 
+  FinishCategory,
   FinishPreset, 
   createMaterialFromPreset 
 } from './materials.ts';
@@ -37,6 +40,8 @@ interface FurnitureViewer3DProps {
   className?: string;
   allowFinishCustomization?: boolean;
 }
+
+const _zoomOffset = new THREE.Vector3();
 
 export const FurnitureViewer3D: React.FC<FurnitureViewer3DProps> = ({
   modelUrl,
@@ -61,22 +66,36 @@ export const FurnitureViewer3D: React.FC<FurnitureViewer3DProps> = ({
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [isFinishDrawerOpen, setIsFinishDrawerOpen] = useState<boolean>(false);
   const [reloadTrigger, setReloadTrigger] = useState<number>(0);
-  const [selectedFinishPreset, setSelectedFinishPreset] = useState<FinishPreset>(() => {
-    if (initialFinishName) {
+  const [isOriginalFinish, setIsOriginalFinish] = useState<boolean>(true);
+  const [activeFinishTab, setActiveFinishTab] = useState<'all' | 'fabric' | 'leather' | 'wood_lacquer' | 'marble' | 'metal'>('all');
+
+  const initialFinishNameRef = useRef<string | undefined>(initialFinishName);
+  initialFinishNameRef.current = initialFinishName;
+  const availableFinishesRef = useRef<string[] | undefined>(availableFinishes);
+  availableFinishesRef.current = availableFinishes;
+  const onFinishChangeRef = useRef<((finishName: string) => void) | undefined>(onFinishChange);
+  onFinishChangeRef.current = onFinishChange;
+
+  const resolveInitialPreset = useCallback((): FinishPreset => {
+    const initName = initialFinishNameRef.current;
+    if (initName) {
       const match = LUXURY_FINISH_PRESETS.find(
-        (p) => p.name.toLowerCase().includes(initialFinishName.toLowerCase()) || 
-               initialFinishName.toLowerCase().includes(p.name.toLowerCase())
+        (p) =>
+          p.name.toLowerCase().includes(initName.toLowerCase()) ||
+          initName.toLowerCase().includes(p.name.toLowerCase())
       );
       if (match) return match;
     }
     if (productCategory.includes('aparador') || productCategory.includes('complementos')) {
-      return LUXURY_FINISH_PRESETS[6]; // Nogueira
+      return LUXURY_FINISH_PRESETS.find((p) => p.id === 'nogueira-natural') || LUXURY_FINISH_PRESETS[0];
     }
     if (productCategory.includes('mesa')) {
-      return LUXURY_FINISH_PRESETS[9]; // Calacatta
+      return LUXURY_FINISH_PRESETS.find((p) => p.id === 'calacatta-vagli') || LUXURY_FINISH_PRESETS[0];
     }
-    return LUXURY_FINISH_PRESETS[0]; // Bouclé
-  });
+    return LUXURY_FINISH_PRESETS[0];
+  }, [productCategory]);
+
+  const [selectedFinishPreset, setSelectedFinishPreset] = useState<FinishPreset | null>(null);
 
   // Three.js mutable references
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -87,37 +106,145 @@ export const FurnitureViewer3D: React.FC<FurnitureViewer3DProps> = ({
   const animFrameIdRef = useRef<number | null>(null);
   const isSoftwareGlRef = useRef<boolean>(false);
   const isExternalModelRef = useRef<boolean>(false);
+  const originalMaterialsRef = useRef<Map<THREE.Mesh, THREE.Material | THREE.Material[]>>(new Map());
+  const appliedOverrideMatsRef = useRef<THREE.Material[]>([]);
 
   // Default camera target & position for reset
   const defaultCameraPos = useRef<THREE.Vector3>(new THREE.Vector3(1.8, 1.2, 2.2));
   const defaultTarget = useRef<THREE.Vector3>(new THREE.Vector3(0, 0.45, 0));
 
-  // Update material on meshes
-  const applyMaterialToModel = useCallback((group: THREE.Group, preset: FinishPreset) => {
-    const newMat = createMaterialFromPreset(preset);
+  // Snapshot original materials right after model load (never overwrite originals)
+  const snapshotOriginalMaterials = useCallback((group: THREE.Group) => {
+    originalMaterialsRef.current.clear();
     group.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const mesh = child as THREE.Mesh;
-        if (mesh.name.toLowerCase().includes('brass') || mesh.name.toLowerCase().includes('bolt')) {
-          return;
-        }
+        originalMaterialsRef.current.set(mesh, mesh.material);
+      }
+    });
+  }, []);
+
+  // Helper to detect transparent glass in external models
+  const isGlassMaterial = (mat: THREE.Material | THREE.Material[]): boolean => {
+    const mats = Array.isArray(mat) ? mat : [mat];
+    return mats.some((m) => {
+      const phys = m as THREE.MeshPhysicalMaterial;
+      const nameLower = (m.name || '').toLowerCase();
+      return (
+        nameLower.includes('glass') ||
+        nameLower.includes('vidro') ||
+        (m.transparent && m.opacity < 0.85) ||
+        (typeof phys.transmission === 'number' && phys.transmission > 0.3)
+      );
+    });
+  };
+
+  // Update material on meshes (semantic part-role matching for procedural loose furniture, safe full-apply for GLBs)
+  const applyMaterialToModel = useCallback((group: THREE.Group, preset: FinishPreset) => {
+    const newMat = createMaterialFromPreset(preset);
+    appliedOverrideMatsRef.current.push(newMat);
+
+    const meshes: THREE.Mesh[] = [];
+    group.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        meshes.push(child as THREE.Mesh);
+      }
+    });
+
+    if (!isExternalModelRef.current) {
+      // Map finish category to procedural part roles
+      let targetRoles: string[] = [];
+      if (preset.category === 'fabric' || preset.category === 'leather') {
+        targetRoles = ['upholstery'];
+      } else if (preset.category === 'wood' || preset.category === 'lacquer') {
+        targetRoles = ['wood'];
+      } else if (preset.category === 'marble') {
+        targetRoles = ['marble'];
+      } else if (preset.category === 'metal') {
+        targetRoles = ['metal'];
+      }
+
+      let matched = meshes.filter((m) => targetRoles.includes(m.userData.partRole));
+
+      // Fallback: if furniture lacks wood/marble/upholstery role (e.g., marble applied to a sofa, or wood applied to a marble table), update primary hero surfaces
+      if (matched.length === 0) {
+        matched = meshes.filter((m) => Boolean(m.userData.isPrimary));
+      }
+      if (matched.length === 0) {
+        matched = meshes;
+      }
+
+      matched.forEach((mesh) => {
         mesh.material = newMat;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
+      });
+      return;
+    }
+
+    // External GLB / GLTF model: keep original glass untouched and apply to solid surfaces
+    const solidMeshes = meshes.filter((mesh) => {
+      const origMat = originalMaterialsRef.current.get(mesh) ?? mesh.material;
+      return !isGlassMaterial(origMat);
+    });
+
+    const targetMeshes = solidMeshes.length > 0 ? solidMeshes : meshes;
+    targetMeshes.forEach((mesh) => {
+      if (preset.category !== 'metal') {
+        const nameLower = mesh.name.toLowerCase();
+        if (nameLower.includes('brass') || nameLower.includes('bolt')) {
+          return;
+        }
       }
+      mesh.material = newMat;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
     });
   }, []);
 
   // Handle finish selection by user
   const handleSelectFinish = (preset: FinishPreset) => {
+    setIsOriginalFinish(false);
     setSelectedFinishPreset(preset);
     if (currentModelGroupRef.current) {
       applyMaterialToModel(currentModelGroupRef.current, preset);
     }
-    if (onFinishChange) {
-      onFinishChange(preset.name);
+    if (onFinishChangeRef.current) {
+      onFinishChangeRef.current(preset.name);
     }
+    setIsFinishDrawerOpen(false);
   };
+
+  // Restore original materials (both external GLB/GLTF textures and original procedural multi-material finish)
+  const handleRestoreOriginalFinish = useCallback(() => {
+    const group = currentModelGroupRef.current;
+    if (group) {
+      group.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          const origMat = originalMaterialsRef.current.get(mesh);
+          if (origMat) {
+            mesh.material = origMat;
+            if (Array.isArray(origMat)) {
+              origMat.forEach((m) => (m.needsUpdate = true));
+            } else {
+              origMat.needsUpdate = true;
+            }
+          }
+        }
+      });
+    }
+
+    appliedOverrideMatsRef.current.forEach((mat) => mat.dispose());
+    appliedOverrideMatsRef.current = [];
+
+    setIsOriginalFinish(true);
+    setSelectedFinishPreset(null);
+    if (onFinishChangeRef.current) {
+      onFinishChangeRef.current(availableFinishesRef.current?.[0] || 'Original');
+    }
+    setIsFinishDrawerOpen(false);
+  }, []);
 
   // Reset Camera View
   const handleResetCamera = () => {
@@ -126,6 +253,23 @@ export const FurnitureViewer3D: React.FC<FurnitureViewer3DProps> = ({
       controlsRef.current.target.copy(defaultTarget.current);
       controlsRef.current.update();
     }
+  };
+
+  // Explicit Zoom In / Zoom Out Controls
+  const handleZoomStep = (direction: 'in' | 'out') => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    _zoomOffset.subVectors(camera.position, controls.target);
+    const currentDistance = _zoomOffset.length();
+    if (currentDistance === 0) return;
+    const factor = direction === 'in' ? 0.8 : 1.25;
+    const minD = controls.minDistance ?? 0.8;
+    const maxD = controls.maxDistance ?? 6.0;
+    const nextDistance = THREE.MathUtils.clamp(currentDistance * factor, minD, maxD);
+    _zoomOffset.setLength(nextDistance);
+    camera.position.copy(controls.target).add(_zoomOffset);
+    controls.update();
   };
 
   // Toggle Auto-Rotation
@@ -313,15 +457,17 @@ export const FurnitureViewer3D: React.FC<FurnitureViewer3DProps> = ({
         scene.remove(currentModelGroupRef.current);
       }
 
+      appliedOverrideMatsRef.current.forEach((mat) => mat.dispose());
+      appliedOverrideMatsRef.current = [];
+
       currentModelGroupRef.current = modelGroup;
       isExternalModelRef.current = isExternal;
       scene.add(modelGroup);
 
-      // Only apply synthetic materials if it is a procedural model
-      // External GLB/GLTF models keep their original textures, colors, and UV maps
-      if (!isExternal) {
-        applyMaterialToModel(modelGroup, selectedFinishPreset);
-      }
+      // Snapshot authentic initial materials before any user customization
+      snapshotOriginalMaterials(modelGroup);
+      setIsOriginalFinish(true);
+      setSelectedFinishPreset(null);
 
       setIsLoading(false);
       setLoadingProgress(100);
@@ -332,7 +478,7 @@ export const FurnitureViewer3D: React.FC<FurnitureViewer3DProps> = ({
       if (reason) console.info('Visualizador 3D: Carregando modelo procedural ORO CASA:', reason);
       const proceduralModel = createProceduralFurniture(
         productName.toLowerCase() + '_' + productCategory.toLowerCase(),
-        selectedFinishPreset
+        resolveInitialPreset()
       );
       setupModelInScene(proceduralModel, false);
     };
@@ -631,6 +777,9 @@ export const FurnitureViewer3D: React.FC<FurnitureViewer3DProps> = ({
       });
 
       shadowTexture.dispose();
+      appliedOverrideMatsRef.current.forEach((mat) => mat.dispose());
+      appliedOverrideMatsRef.current = [];
+      originalMaterialsRef.current.clear();
       renderer.dispose();
       if (mountEl.contains(renderer.domElement)) {
         mountEl.removeChild(renderer.domElement);
@@ -641,7 +790,7 @@ export const FurnitureViewer3D: React.FC<FurnitureViewer3DProps> = ({
   return (
     <div 
       ref={containerRef}
-      className={`relative w-full h-[520px] lg:h-[620px] bg-[#F7F6F2] rounded overflow-hidden select-none border border-[#D9D1C5]/60 flex flex-col items-center justify-center ${className}`}
+      className={`relative w-full ${/\bh-/.test(className) ? '' : 'h-[520px] lg:h-[620px]'} bg-[#F7F6F2] rounded overflow-hidden select-none border border-[#D9D1C5]/60 flex flex-col items-center justify-center ${className}`}
     >
       {/* 3D Canvas Mount Point */}
       <div 
@@ -652,29 +801,29 @@ export const FurnitureViewer3D: React.FC<FurnitureViewer3DProps> = ({
 
       {/* Top Header Badge & Spec Summary (Minimal, Clean) */}
       <div className="absolute top-4 left-4 z-20 pointer-events-none flex items-center gap-2">
-        <div className="bg-[#242424]/90 backdrop-blur-xs text-white px-3 py-1.5 rounded text-[11px] font-medium tracking-wider uppercase flex items-center gap-2 border border-white/10 shadow-sm pointer-events-auto">
-          <Sparkles className="w-3.5 h-3.5 text-[#A58A60]" />
-          <span>Visualização 3D ORO CASA</span>
+        <div className="bg-[#242424]/95 text-white px-3 py-1.5 rounded text-xs font-medium tracking-wider uppercase flex items-center gap-2 border border-white/10 shadow-sm pointer-events-auto">
+          <Sparkles className="w-3.5 h-3.5 text-[#D9B982]" />
+          <span>Visualização 3D Interativa</span>
         </div>
       </div>
 
       {/* Top-Right Helper Hint */}
       <div className="absolute top-4 right-4 z-20 pointer-events-none hidden sm:flex items-center gap-2">
-        <div className="bg-white/80 backdrop-blur-xs text-[#77746F] px-3 py-1 rounded text-[11px] border border-[#D9D1C5]/60 shadow-xs">
-          <span>Gire com o mouse ou toque · Zoom com a roda</span>
+        <div className="bg-white/95 text-[#242424] px-3 py-1.5 rounded text-xs font-medium border border-[#D9D1C5]/80 shadow-xs">
+          <span>Arraste para girar · Use + e - ou o mouse para aproximar</span>
         </div>
       </div>
 
       {/* Loading Overlay */}
       {isLoading && (
-        <div className="absolute inset-0 z-30 bg-[#F7F6F2]/90 backdrop-blur-xs flex flex-col items-center justify-center space-y-3">
+        <div className="absolute inset-0 z-30 bg-[#F7F6F2]/95 flex flex-col items-center justify-center space-y-3">
           <div className="w-10 h-10 border-2 border-[#A58A60] border-t-transparent rounded-full animate-spin" />
           <div className="text-center space-y-1">
             <p className="font-serif text-lg text-[#242424] font-medium">
-              Processando Modelo 3D
+              Preparando Modelo 3D
             </p>
-            <p className="text-xs text-[#77746F]">
-              Carregando malhas, sombras e texturas PBR ({loadingProgress}%)
+            <p className="text-sm text-[#5A5752]">
+              Carregando peça, iluminação e materiais ({loadingProgress}%)
             </p>
           </div>
         </div>
@@ -682,60 +831,102 @@ export const FurnitureViewer3D: React.FC<FurnitureViewer3DProps> = ({
 
       {/* Error Boundary Banner (Non-blocking, with retry) */}
       {errorMessage && (
-        <div className="absolute top-14 inset-x-4 z-30 max-w-lg mx-auto bg-amber-50/95 border border-amber-300 text-amber-900 p-3 rounded-lg shadow-lg flex items-center justify-between gap-3 text-xs">
+        <div className="absolute top-14 inset-x-4 z-30 max-w-lg mx-auto bg-amber-50/95 border border-amber-300 text-amber-900 p-3 rounded-lg shadow-lg flex items-center justify-between gap-3 text-xs sm:text-sm">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
             <p className="line-clamp-2">{errorMessage}</p>
           </div>
           <button
             onClick={() => setReloadTrigger((prev) => prev + 1)}
-            className="px-2.5 py-1 bg-amber-800 text-white rounded text-[10px] uppercase font-medium hover:bg-amber-900 shrink-0 flex items-center gap-1 cursor-pointer"
+            className="px-3 py-1.5 bg-amber-800 text-white rounded text-xs uppercase font-medium hover:bg-amber-900 shrink-0 flex items-center gap-1 cursor-pointer"
           >
-            <RefreshCw className="w-3 h-3" />
+            <RefreshCw className="w-3.5 h-3.5" />
             <span>Recarregar</span>
           </button>
         </div>
       )}
 
       {/* Collapsible Bottom Control Dock (Ergonomic, Zero Viewport Occlusion) */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 w-auto max-w-[92vw]">
-        <div className="bg-[#242424]/90 backdrop-blur-md text-white px-3 py-2 rounded-full border border-white/10 shadow-xl flex items-center gap-1.5 sm:gap-2 text-xs">
-          {/* Reset Camera View */}
+      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 w-auto max-w-[94vw]">
+        <div className="bg-[#242424]/95 text-white px-3.5 py-2 rounded-2xl sm:rounded-full border border-white/10 shadow-xl flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 text-xs">
+          {/* Explicit Zoom Out & Zoom In Buttons */}
+          <div className="flex items-center gap-1 bg-white/10 rounded-full p-0.5">
+            <button
+              type="button"
+              onClick={() => handleZoomStep('out')}
+              className="px-2 py-1 hover:bg-white/15 rounded-full transition-colors text-white/95 hover:text-white cursor-pointer flex items-center gap-1 font-medium"
+              title="Afastar câmera (Zoom -)"
+              aria-label="Afastar câmera"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+              <span>-</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleZoomStep('in')}
+              className="px-2 py-1 hover:bg-white/15 rounded-full transition-colors text-white/95 hover:text-white cursor-pointer flex items-center gap-1 font-medium"
+              title="Aproximar câmera (Zoom +)"
+              aria-label="Aproximar câmera"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+              <span>+</span>
+            </button>
+          </div>
+
+          {/* Labeled Reset Camera View */}
           <button
+            type="button"
             onClick={handleResetCamera}
-            className="p-2 hover:bg-white/10 rounded-full transition-colors text-white/90 hover:text-white cursor-pointer"
-            title="Restaurar ângulo inicial"
+            className="px-2.5 py-1.5 hover:bg-white/10 rounded-full transition-colors text-white/95 hover:text-white cursor-pointer flex items-center gap-1.5 font-medium text-xs"
+            title="Centralizar móvel na tela"
           >
             <RotateCcw className="w-3.5 h-3.5" />
+            <span>Centralizar</span>
           </button>
 
           {/* Toggle Auto Rotation */}
           <button
+            type="button"
             onClick={handleToggleAutoRotate}
-            className={`px-3 py-1.5 rounded-full transition-colors flex items-center gap-1.5 cursor-pointer font-medium text-[11px] ${
-              isAutoRotating ? 'bg-[#A58A60] text-white' : 'hover:bg-white/10 text-white/80'
+            className={`px-3 py-1.5 rounded-full transition-colors flex items-center gap-1.5 cursor-pointer font-medium text-xs ${
+              isAutoRotating ? 'bg-[#A58A60] text-white' : 'hover:bg-white/10 text-white/90'
             }`}
-            title="Alternar rotação automática"
+            title="Girar móvel sozinho"
           >
-            {isAutoRotating ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            <span className="hidden sm:inline">{isAutoRotating ? 'Pausar Giro' : 'Auto Giro'}</span>
+            {isAutoRotating ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{isAutoRotating ? 'Pausar Giro' : 'Girar Auto'}</span>
           </button>
 
           <div className="w-[1px] h-4 bg-white/20" />
 
           {/* Finish & Material Switcher Trigger */}
           {allowFinishCustomization && (
-            <button
-              onClick={() => setIsFinishDrawerOpen(!isFinishDrawerOpen)}
-              className={`px-3 py-1.5 rounded-full transition-colors flex items-center gap-1.5 cursor-pointer font-medium text-[11px] ${
-                isFinishDrawerOpen ? 'bg-[#A58A60] text-white' : 'hover:bg-white/10 text-white/90'
-              }`}
-              title="Personalizar acabamento em tempo real"
-            >
-              <Palette className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Acabamento:</span>
-              <span className="font-semibold text-[#D9D1C5] max-w-[110px] truncate">{selectedFinishPreset.name}</span>
-            </button>
+            <>
+              <button
+                onClick={() => setIsFinishDrawerOpen(!isFinishDrawerOpen)}
+                className={`px-3 py-1.5 rounded-full transition-colors flex items-center gap-1.5 cursor-pointer font-medium text-xs ${
+                  isFinishDrawerOpen ? 'bg-[#A58A60] text-white' : 'hover:bg-white/10 text-white/95'
+                }`}
+                title="Trocar tecido, madeira, mármore ou cor"
+              >
+                <Palette className="w-4 h-4" />
+                <span className="hidden sm:inline">Acabamento:</span>
+                <span className="font-semibold text-[#EAE4DA] max-w-[140px] truncate">
+                  {isOriginalFinish ? 'Original' : selectedFinishPreset?.name || 'Personalizado'}
+                </span>
+              </button>
+
+              {!isOriginalFinish && (
+                <button
+                  onClick={handleRestoreOriginalFinish}
+                  className="px-2.5 py-1.5 rounded-full bg-white/15 hover:bg-[#A58A60] text-white transition-colors flex items-center gap-1 cursor-pointer text-xs font-medium shrink-0"
+                  title="Voltar para o acabamento original da peça"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Original</span>
+                </button>
+              )}
+            </>
           )}
 
           <div className="w-[1px] h-4 bg-white/20" />
@@ -743,107 +934,171 @@ export const FurnitureViewer3D: React.FC<FurnitureViewer3DProps> = ({
           {/* Fullscreen Button */}
           <button
             onClick={handleToggleFullscreen}
-            className="p-2 hover:bg-white/10 rounded-full transition-colors text-white/90 hover:text-white cursor-pointer"
-            title={isFullscreen ? 'Sair da Tela Cheia' : 'Visualizar em Tela Cheia'}
+            className="p-2 hover:bg-white/10 rounded-full transition-colors text-white/95 hover:text-white cursor-pointer"
+            title={isFullscreen ? 'Sair da Tela Cheia' : 'Ampliar em Tela Cheia'}
           >
-            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
       {/* Interactive Finishes Drawer Overlay */}
       {isFinishDrawerOpen && (
-        <div className="absolute inset-x-4 bottom-18 sm:bottom-20 z-30 max-w-xl mx-auto bg-white/95 backdrop-blur-md rounded-xl p-4 border border-[#D9D1C5] shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <div className="flex items-center justify-between pb-2 mb-3 border-b border-[#F7F6F2]">
+        <div className="absolute inset-x-3 sm:inset-x-4 bottom-18 sm:bottom-20 z-30 max-w-2xl mx-auto max-h-[72%] flex flex-col bg-white rounded-xl p-4 sm:p-5 border border-[#D9D1C5] shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <div className="flex items-start justify-between pb-3 mb-3 border-b border-[#F7F6F2] shrink-0 gap-2">
             <div className="space-y-0.5">
-              <h4 className="font-serif text-base text-[#242424] font-medium flex items-center gap-1.5">
+              <h4 className="font-serif text-lg text-[#242424] font-medium flex items-center gap-2">
                 <Palette className="w-4 h-4 text-[#A58A60]" />
-                <span>Personalizar Acabamento PBR</span>
+                <span>Trocar Tecido, Madeira ou Cor ({LUXURY_FINISH_PRESETS.length} opções)</span>
               </h4>
-              <p className="text-[11px] text-[#77746F]">
-                Alterne os tecidos, couros e madeiras nobres aplicados diretamente no modelo 3D.
+              <p className="text-xs text-[#5A5752]">
+                Clique em qualquer material abaixo para aplicar no móvel em 3D ou restaure o original.
               </p>
             </div>
-            <button 
+            <button
               onClick={() => setIsFinishDrawerOpen(false)}
-              className="p-1 hover:bg-[#F7F6F2] text-[#77746F] hover:text-[#242424] rounded-full cursor-pointer"
+              className="p-1.5 hover:bg-[#F7F6F2] text-[#5A5752] hover:text-[#242424] rounded-full cursor-pointer shrink-0"
+              aria-label="Fechar acabamentos"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="space-y-3 max-h-56 overflow-y-auto pr-1">
-            <div className="space-y-1.5">
-              <span className="text-[10px] uppercase tracking-wider text-[#A58A60] font-semibold">Tecidos & Bouclés</span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {LUXURY_FINISH_PRESETS.filter((p) => p.category === 'fabric').map((preset) => (
-                  <button
-                    key={preset.id}
-                    onClick={() => handleSelectFinish(preset)}
-                    className={`p-2 rounded text-left border flex items-center gap-2 transition-all cursor-pointer ${
-                      selectedFinishPreset.id === preset.id
-                        ? 'border-[#A58A60] bg-[#F7F6F2] shadow-xs'
-                        : 'border-[#D9D1C5]/70 hover:border-[#242424]'
-                    }`}
-                  >
-                    <span 
-                      className="w-4 h-4 rounded-full border border-black/10 shrink-0 shadow-xs" 
-                      style={{ backgroundColor: preset.color }}
-                    />
-                    <span className="text-xs text-[#242424] truncate flex-1">{preset.name}</span>
-                    {selectedFinishPreset.id === preset.id && <Check className="w-3 h-3 text-[#A58A60] shrink-0" />}
-                  </button>
-                ))}
+          {/* Original Finish Reset Bar + Category Filter Tabs */}
+          <div className="space-y-2.5 mb-3 shrink-0">
+            <button
+              type="button"
+              onClick={handleRestoreOriginalFinish}
+              className={`w-full px-3 py-2.5 rounded-lg border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                isOriginalFinish
+                  ? 'border-[#A58A60] bg-[#F7F6F2] text-[#242424] shadow-xs'
+                  : 'border-[#D9D1C5] bg-white hover:border-[#242424] text-[#242424]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <RotateCcw className={`w-4 h-4 shrink-0 ${isOriginalFinish ? 'text-[#A58A60]' : 'text-[#242424]'}`} />
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-[13px] font-semibold truncate">
+                    Acabamento Original (Padrão da Peça)
+                  </div>
+                  <div className="text-xs text-[#5A5752] truncate">
+                    {isOriginalFinish
+                      ? 'Mostrando a cor e o material originais desta peça'
+                      : 'Clique aqui para voltar ao acabamento original'}
+                  </div>
+                </div>
               </div>
-            </div>
+              {isOriginalFinish ? (
+                <span className="text-xs uppercase tracking-wider font-semibold text-[#8C734B] flex items-center gap-1 shrink-0">
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Ativo</span>
+                </span>
+              ) : (
+                <span className="px-2.5 py-1 bg-[#242424] text-white rounded text-xs uppercase tracking-wider font-medium shrink-0">
+                  Restaurar
+                </span>
+              )}
+            </button>
 
-            <div className="space-y-1.5">
-              <span className="text-[10px] uppercase tracking-wider text-[#A58A60] font-semibold">Couros Naturais</span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {LUXURY_FINISH_PRESETS.filter((p) => p.category === 'leather').map((preset) => (
-                  <button
-                    key={preset.id}
-                    onClick={() => handleSelectFinish(preset)}
-                    className={`p-2 rounded text-left border flex items-center gap-2 transition-all cursor-pointer ${
-                      selectedFinishPreset.id === preset.id
-                        ? 'border-[#A58A60] bg-[#F7F6F2] shadow-xs'
-                        : 'border-[#D9D1C5]/70 hover:border-[#242424]'
-                    }`}
-                  >
-                    <span 
-                      className="w-4 h-4 rounded-full border border-black/10 shrink-0 shadow-xs" 
-                      style={{ backgroundColor: preset.color }}
-                    />
-                    <span className="text-xs text-[#242424] truncate flex-1">{preset.name}</span>
-                    {selectedFinishPreset.id === preset.id && <Check className="w-3 h-3 text-[#A58A60] shrink-0" />}
-                  </button>
-                ))}
-              </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-xs">
+              {(
+                [
+                  { id: 'all', label: 'Todos' },
+                  { id: 'fabric', label: 'Tecidos & Bouclés' },
+                  { id: 'leather', label: 'Couros & Camurças' },
+                  { id: 'wood_lacquer', label: 'Madeiras & Lacas' },
+                  { id: 'marble', label: 'Mármores' },
+                  { id: 'metal', label: 'Metais' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveFinishTab(tab.id)}
+                  className={`px-3 py-1.5 rounded border transition-colors whitespace-nowrap cursor-pointer ${
+                    activeFinishTab === tab.id
+                      ? 'bg-[#242424] text-white border-[#242424] font-medium'
+                      : 'bg-[#F7F6F2] text-[#5A5752] border-[#D9D1C5]/80 hover:text-[#242424]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
+          </div>
 
-            <div className="space-y-1.5">
-              <span className="text-[10px] uppercase tracking-wider text-[#A58A60] font-semibold">Madeiras Maciças & Mármores</span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {LUXURY_FINISH_PRESETS.filter((p) => p.category === 'wood' || p.category === 'marble').map((preset) => (
-                  <button
-                    key={preset.id}
-                    onClick={() => handleSelectFinish(preset)}
-                    className={`p-2 rounded text-left border flex items-center gap-2 transition-all cursor-pointer ${
-                      selectedFinishPreset.id === preset.id
-                        ? 'border-[#A58A60] bg-[#F7F6F2] shadow-xs'
-                        : 'border-[#D9D1C5]/70 hover:border-[#242424]'
-                    }`}
-                  >
-                    <span 
-                      className="w-4 h-4 rounded-full border border-black/10 shrink-0 shadow-xs" 
-                      style={{ backgroundColor: preset.color }}
-                    />
-                    <span className="text-xs text-[#242424] truncate flex-1">{preset.name}</span>
-                    {selectedFinishPreset.id === preset.id && <Check className="w-3 h-3 text-[#A58A60] shrink-0" />}
-                  </button>
-                ))}
-              </div>
-            </div>
+          <div className="space-y-3 overflow-y-auto pr-1 flex-1 min-h-0">
+            {(
+              [
+                {
+                  key: 'fabric',
+                  title: 'Tecidos, Linhões & Veludos',
+                  categories: ['fabric'] as FinishCategory[],
+                  visible: activeFinishTab === 'all' || activeFinishTab === 'fabric',
+                },
+                {
+                  key: 'leather',
+                  title: 'Couros Naturais & Camurças',
+                  categories: ['leather'] as FinishCategory[],
+                  visible: activeFinishTab === 'all' || activeFinishTab === 'leather',
+                },
+                {
+                  key: 'wood_lacquer',
+                  title: 'Madeiras Maciças & Lacas',
+                  categories: ['wood', 'lacquer'] as FinishCategory[],
+                  visible: activeFinishTab === 'all' || activeFinishTab === 'wood_lacquer',
+                },
+                {
+                  key: 'marble',
+                  title: 'Mármores & Pedras Naturais',
+                  categories: ['marble'] as FinishCategory[],
+                  visible: activeFinishTab === 'all' || activeFinishTab === 'marble',
+                },
+                {
+                  key: 'metal',
+                  title: 'Metais Arquitetônicos',
+                  categories: ['metal'] as FinishCategory[],
+                  visible: activeFinishTab === 'all' || activeFinishTab === 'metal',
+                },
+              ]
+            )
+              .filter((section) => section.visible)
+              .map((section) => {
+                const sectionPresets = LUXURY_FINISH_PRESETS.filter((p) =>
+                  section.categories.includes(p.category)
+                );
+                return (
+                  <div key={section.key} className="space-y-2">
+                    <span className="text-xs uppercase tracking-wider text-[#8C734B] font-semibold block">
+                      {section.title}
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {sectionPresets.map((preset) => {
+                        const isSelected = !isOriginalFinish && selectedFinishPreset?.id === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => handleSelectFinish(preset)}
+                            className={`p-2.5 rounded text-left border flex items-center gap-2 transition-all cursor-pointer ${
+                              isSelected
+                                ? 'border-[#A58A60] bg-[#F7F6F2] shadow-xs'
+                                : 'border-[#D9D1C5]/80 hover:border-[#242424]'
+                            }`}
+                          >
+                            <span
+                              className="w-4 h-4 rounded-full border border-black/15 shrink-0 shadow-xs"
+                              style={{ backgroundColor: preset.color }}
+                            />
+                            <span className="text-xs sm:text-[13px] text-[#242424] truncate flex-1">{preset.name}</span>
+                            {isSelected && <Check className="w-3.5 h-3.5 text-[#A58A60] shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
           </div>
         </div>
       )}

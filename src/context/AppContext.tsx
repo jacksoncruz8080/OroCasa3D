@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   Product,
   CategoryInfo,
@@ -82,6 +82,8 @@ interface AppContextType {
   isAuthLoading: boolean;
   pendingGoogleOnboarding: PendingGoogleOnboarding | null;
   setPendingGoogleOnboarding: (data: PendingGoogleOnboarding | null) => void;
+  pendingResetToken: string | null;
+  clearPendingResetToken: () => void;
   googleOAuthConfigured: boolean;
   googleCallbackUrl: string;
   loginWithGoogle: () => Promise<void>;
@@ -95,7 +97,22 @@ interface AppContextType {
     phone?: string;
     company?: string;
   }) => Promise<{ success: boolean; error?: string }>;
-  loginWithCredentials: (email: string, password?: string) => Promise<{ success: boolean; message?: string }>;
+  registerWithCredentials: (payload: {
+    name: string;
+    email: string;
+    password: string;
+    professionalType: ProfessionalType;
+    phone?: string;
+    company?: string;
+  }) => Promise<{ success: boolean; error?: string }>;
+  loginWithCredentials: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  requestPasswordReset: (email: string) => Promise<{ success: boolean; message?: string; error?: string }>;
+  resetPassword: (payload: {
+    token?: string;
+    email?: string;
+    code?: string;
+    newPassword: string;
+  }) => Promise<{ success: boolean; message?: string; error?: string }>;
   logout: () => Promise<void>;
   updateCurrentUser: (updates: Partial<UserProfile>) => Promise<void>;
   switchDemoRole: (role: UserRole) => Promise<void>;
@@ -160,6 +177,7 @@ interface AppContextType {
   comparatorIds: string[];
   addToComparator: (productId: string) => { success: boolean; message: string };
   removeFromComparator: (productId: string) => void;
+  toggleComparator: (productId: string) => void;
   clearComparator: () => void;
 
   // Projects
@@ -184,6 +202,7 @@ interface AppContextType {
   // UI Toast notification
   toastMessage: string | null;
   showToast: (msg: string) => void;
+  dismissToast: () => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -193,6 +212,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentView, setCurrentView] = useState<CurrentView>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
+      if (params.get('resetToken')) return 'login';
       if (params.get('library')) return 'library-detail';
     } catch {
       // ignore
@@ -256,6 +276,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [pendingGoogleOnboarding, setPendingGoogleOnboarding] = useState<PendingGoogleOnboarding | null>(null);
+  const [pendingResetToken, setPendingResetToken] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('resetToken');
+    } catch {
+      return null;
+    }
+  });
   const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState<boolean>(false);
   const [googleCallbackUrl, setGoogleCallbackUrl] = useState<string>('');
 
@@ -272,8 +299,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const [comparatorIds, setComparatorIds] = useState<string[]>(() => {
-    const saved = localStorage.getItem('oro_casa_comparator');
-    return saved ? JSON.parse(saved) : ['prod-sofa-verona', 'prod-poltrona-milano'];
+    try {
+      const saved = localStorage.getItem('oro_casa_comparator');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
   });
 
   const [projects, setProjects] = useState<Project[]>(() => {
@@ -287,13 +318,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(false);
 
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToastMessage(null);
+  }, []);
+
   const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToastMessage(msg);
-    setTimeout(() => {
+    toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
-    }, 3500);
+      toastTimerRef.current = null;
+    }, 4200);
   }, []);
 
   const refreshProducts = useCallback(async () => {
@@ -565,10 +609,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const loginWithCredentials = async (email: string, _password?: string) => {
+  const clearPendingResetToken = useCallback(() => {
+    setPendingResetToken(null);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('resetToken')) {
+        url.searchParams.delete('resetToken');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const registerWithCredentials = async (payload: {
+    name: string;
+    email: string;
+    password: string;
+    professionalType: ProfessionalType;
+    phone?: string;
+    company?: string;
+  }) => {
     setIsAuthLoading(true);
     try {
-      const res = await apiClient.loginWithEmail(email);
+      const res = await apiClient.registerWithEmail(payload);
+      setCurrentUser(res.user);
+      setPendingGoogleOnboarding(null);
+      setUsers((prev) => {
+        const exists = prev.some((u) => u.id === res.user.id || u.email.toLowerCase() === res.user.email.toLowerCase());
+        return exists
+          ? prev.map((u) => (u.email.toLowerCase() === res.user.email.toLowerCase() ? res.user : u))
+          : [res.user, ...prev];
+      });
+
+      if (pendingLibraryProductId) {
+        const targetProdId = pendingLibraryProductId;
+        setPendingLibraryProductId(null);
+        setSelectedProductId(targetProdId);
+        setCurrentView('product-detail');
+        setAddToLibraryModalProductId(targetProdId);
+      } else {
+        setCurrentView('my-account');
+      }
+      showToast(`Conta criada com sucesso! Bem-vindo(a), ${res.user.name}.`);
+      return { success: true };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Não foi possível criar sua conta.';
+      return { success: false, error: message };
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const loginWithCredentials = async (email: string, password: string) => {
+    setIsAuthLoading(true);
+    try {
+      const res = await apiClient.loginWithEmail(email, password);
       setCurrentUser(res.user);
       setPendingGoogleOnboarding(null);
 
@@ -588,8 +684,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err: unknown) {
       return {
         success: false,
-        message: err instanceof Error ? err.message : 'E-mail não localizado.',
+        message: err instanceof Error ? err.message : 'E-mail ou senha incorretos.',
       };
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const requestPasswordReset = async (email: string) => {
+    setIsAuthLoading(true);
+    try {
+      const res = await apiClient.requestPasswordReset(email);
+      showToast(res.message);
+      return { success: true, message: res.message };
+    } catch (err: unknown) {
+      const error = err instanceof Error ? err.message : 'Não foi possível enviar o e-mail de recuperação.';
+      return { success: false, error };
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const resetPassword = async (payload: {
+    token?: string;
+    email?: string;
+    code?: string;
+    newPassword: string;
+  }) => {
+    setIsAuthLoading(true);
+    try {
+      const res = await apiClient.resetPassword(payload);
+      clearPendingResetToken();
+      if (res.user) {
+        setCurrentUser(res.user);
+        setPendingGoogleOnboarding(null);
+        if (pendingLibraryProductId) {
+          const targetProdId = pendingLibraryProductId;
+          setPendingLibraryProductId(null);
+          setSelectedProductId(targetProdId);
+          setCurrentView('product-detail');
+          setAddToLibraryModalProductId(targetProdId);
+        } else if (res.user.role === 'admin') {
+          setCurrentView('admin-dashboard');
+        } else {
+          setCurrentView('my-account');
+        }
+      }
+      showToast(res.message || 'Senha redefinida com sucesso!');
+      return { success: true, message: res.message };
+    } catch (err: unknown) {
+      const error = err instanceof Error ? err.message : 'Não foi possível redefinir a senha.';
+      return { success: false, error };
     } finally {
       setIsAuthLoading(false);
     }
@@ -933,19 +1078,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, message: 'Autenticação necessária.' };
     }
     if (comparatorIds.includes(productId)) {
+      showToast('Este produto já está selecionado na comparação.');
       return { success: false, message: 'Produto já está no comparador.' };
     }
     if (comparatorIds.length >= 4) {
+      showToast('Limite máximo de 4 produtos no comparador atingido.');
       return { success: false, message: 'Limite máximo de 4 produtos atingido.' };
     }
-    setComparatorIds((prev) => [...prev, productId]);
-    showToast('Produto adicionado ao comparador.');
-    return { success: true, message: 'Produto adicionado ao comparador.' };
+
+    const nextIds = [...comparatorIds, productId];
+    setComparatorIds(nextIds);
+
+    if (nextIds.length === 1) {
+      const msg = 'Produto adicionado! Selecione outro produto para comparar.';
+      showToast(msg);
+      return { success: true, message: msg };
+    }
+
+    const msg = `${nextIds.length} produtos selecionados para comparação.`;
+    showToast(msg);
+    setCurrentView('portal-comparator');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return { success: true, message: msg };
   };
 
   const removeFromComparator = (productId: string) => {
     setComparatorIds((prev) => prev.filter((id) => id !== productId));
     showToast('Produto removido do comparador.');
+  };
+
+  const toggleComparator = (productId: string) => {
+    if (comparatorIds.includes(productId)) {
+      removeFromComparator(productId);
+    } else {
+      addToComparator(productId);
+    }
   };
 
   const clearComparator = () => {
@@ -1201,12 +1368,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isAuthLoading,
         pendingGoogleOnboarding,
         setPendingGoogleOnboarding,
+        pendingResetToken,
+        clearPendingResetToken,
         googleOAuthConfigured,
         googleCallbackUrl,
         loginWithGoogle,
         startFirstAccessRegistration,
         completeGoogleOnboarding,
+        registerWithCredentials,
         loginWithCredentials,
+        requestPasswordReset,
+        resetPassword,
         logout,
         updateCurrentUser,
         switchDemoRole,
@@ -1257,6 +1429,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         comparatorIds,
         addToComparator,
         removeFromComparator,
+        toggleComparator,
         clearComparator,
 
         projects,
@@ -1278,6 +1451,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         toastMessage,
         showToast,
+        dismissToast,
       }}
     >
       {children}

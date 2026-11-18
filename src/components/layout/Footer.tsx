@@ -15,25 +15,25 @@ export const Footer: React.FC = () => {
             <div>
               <OroCasaLogo variant="light" size="lg" />
             </div>
-            <p className="text-xs text-[#A8A5A0] leading-relaxed max-w-xs font-light">
-              Mobiliário solto contemporâneo que transforma espaços em experiências sensoriais de equilíbrio, autenticidade e alta arquitetura.
+            <p className="text-sm text-[#D9D1C5] leading-relaxed max-w-xs font-normal">
+              Mobiliário solto contemporâneo que transforma espaços com equilíbrio, autenticidade e design atemporal.
             </p>
-            <div className="pt-2 text-[11px] text-[#A58A60] tracking-wider uppercase font-medium">
+            <div className="pt-2 text-xs text-[#D9B982] tracking-wider uppercase font-medium">
               Cuiabá · Mato Grosso
             </div>
           </div>
 
           {/* Showroom & Contact */}
           <div className="space-y-3">
-            <h3 className="text-xs tracking-[0.2em] uppercase text-[#D9D1C5] font-semibold">
+            <h3 className="text-xs tracking-[0.2em] uppercase text-white font-semibold">
               Showroom & Contato
             </h3>
-            <p className="text-xs text-[#A8A5A0] leading-relaxed">
+            <p className="text-sm text-[#D9D1C5] leading-relaxed">
               Av. São Sebastião, 2271 — Popular<br />
               Cuiabá — MT, 78045-400<br />
-              Tel: <a href="tel:+5565999116685" className="text-[#D9D1C5] hover:text-white transition-colors">(65) 99911-6685</a>
+              Tel: <a href="tel:+5565999116685" className="text-white hover:text-[#D9B982] transition-colors font-medium">(65) 99911-6685</a>
             </p>
-            <div className="pt-1 text-xs text-[#A8A5A0] space-y-1">
+            <div className="pt-1 text-xs sm:text-sm text-[#D9D1C5] space-y-1">
               <p>Segunda a Sexta: 09:00–18:00</p>
               <p>Sábado: 09:00–13:00</p>
               <p>Domingo: Fechado</p>
@@ -42,17 +42,17 @@ export const Footer: React.FC = () => {
 
           {/* Institutional Navigation */}
           <div className="space-y-3">
-            <h3 className="text-xs tracking-[0.2em] uppercase text-[#D9D1C5] font-semibold">
-              Institucional
+            <h3 className="text-xs tracking-[0.2em] uppercase text-white font-semibold">
+              Navegação
             </h3>
-            <ul className="space-y-2 text-xs text-[#A8A5A0]">
+            <ul className="space-y-2.5 text-sm text-[#D9D1C5]">
               <li>
                 <button
                   onClick={() => {
                     setCurrentView('catalog');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="hover:text-white transition-colors"
+                  className="hover:text-white transition-colors cursor-pointer"
                 >
                   Catálogo de Coleções
                 </button>
@@ -63,9 +63,9 @@ export const Footer: React.FC = () => {
                     setCurrentView('about');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="hover:text-white transition-colors"
+                  className="hover:text-white transition-colors cursor-pointer"
                 >
-                  Manifesto & Artesania
+                  Sobre a Oro Casa
                 </button>
               </li>
               <li>
@@ -74,10 +74,10 @@ export const Footer: React.FC = () => {
                     setCurrentView('login');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="hover:text-[#A58A60] transition-colors flex items-center gap-1"
+                  className="hover:text-[#D9B982] transition-colors flex items-center gap-1 cursor-pointer"
                 >
-                  Portal de Especificação (CAU / CREA)
-                  <ArrowUpRight className="w-3 h-3" />
+                  Área de Arquitetos e Vendedores
+                  <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
               </li>
               <li>
@@ -86,9 +86,9 @@ export const Footer: React.FC = () => {
                     setCurrentView('contact');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="hover:text-white transition-colors"
+                  className="hover:text-white transition-colors cursor-pointer"
                 >
-                  Agendamento com Consultor
+                  Agendar Visita ao Showroom
                 </button>
               </li>
             </ul>
@@ -96,36 +96,36 @@ export const Footer: React.FC = () => {
 
           {/* Social & WhatsApp */}
           <div className="space-y-3">
-            <h3 className="text-xs tracking-[0.2em] uppercase text-[#D9D1C5] font-semibold">
+            <h3 className="text-xs tracking-[0.2em] uppercase text-white font-semibold">
               Atendimento Dedicado
             </h3>
-            <p className="text-xs text-[#A8A5A0]">
-              Consultores especializados disponíveis para dar suporte ao seu escritório de arquitetura.
+            <p className="text-sm text-[#D9D1C5]">
+              Consultores disponíveis para tirar dúvidas e ajudar na escolha dos móveis.
             </p>
-            <div className="space-y-2 pt-1">
+            <div className="space-y-2.5 pt-1">
               <a
                 href="https://wa.me/5565999116685?text=Olá,%20gostaria%20de%20informações%20sobre%20as%20peças%20da%20ORO%20casa."
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 bg-[#2E2E2E] hover:bg-[#A58A60] hover:text-white text-xs text-[#F7F6F2] rounded transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#333333] hover:bg-[#A58A60] text-white text-xs sm:text-sm rounded transition-colors"
               >
-                <span>WhatsApp Profissional</span>
-                <ArrowUpRight className="w-3 h-3" />
+                <span>Falar no WhatsApp</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
               </a>
-              <div className="text-[11px] text-[#A8A5A0]">
-                Instagram: <span className="text-[#D9D1C5]">@lojaorocasa</span>
+              <div className="text-xs sm:text-sm text-[#D9D1C5]">
+                Instagram: <span className="text-white font-medium">@lojaorocasa</span>
               </div>
             </div>
           </div>
         </div>
 
         {/* Bottom row: Clean minimal copyright */}
-        <div className="pt-8 flex flex-col md:flex-row items-center justify-between gap-4 text-[11px] text-[#77746F]">
+        <div className="pt-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#B8B4AC]">
           <div>
             © {new Date().getFullYear()} ORO CASA Indústria & Comércio de Móveis Ltda. Todos os direitos reservados.
           </div>
           <div className="flex items-center gap-6">
-            <span>Madeiras Nativas com Certificação de Manejo Sustentável FSC</span>
+            <span>Madeiras Nativas com Manejo Sustentável Certificado</span>
             <span>·</span>
             <span>Privacidade & Termos</span>
           </div>

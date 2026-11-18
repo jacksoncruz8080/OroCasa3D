@@ -63,6 +63,7 @@ function getImageMimeType(fileName: string): string {
   switch (ext) {
     case '.jpg':
     case '.jpeg':
+    case '.jfif':
       return 'image/jpeg';
     case '.png':
       return 'image/png';
@@ -74,6 +75,8 @@ function getImageMimeType(fileName: string): string {
       return 'image/gif';
     case '.svg':
       return 'image/svg+xml';
+    case '.bmp':
+      return 'image/bmp';
     default:
       return 'application/octet-stream';
   }
@@ -181,7 +184,7 @@ async function startServer(): Promise<void> {
       ensureStorageDirs();
       const rawName = typeof req.query.name === 'string' ? req.query.name : `imagem_${Date.now()}.jpg`;
       const ext = path.extname(rawName).toLowerCase();
-      const allowedExts = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif', '.svg']);
+      const allowedExts = new Set(['.jpg', '.jpeg', '.jfif', '.png', '.webp', '.avif', '.gif', '.svg', '.bmp']);
       if (ext && !allowedExts.has(ext)) {
         res.status(400).json({
           success: false,

@@ -22,8 +22,8 @@ export const Hero: React.FC = () => {
       {/* Content Container */}
       <div className="relative z-10 max-w-7xl mx-auto px-6 pb-16 lg:pb-24 w-full">
         <div className="max-w-2xl text-white space-y-6">
-          <div className="space-y-2">
-            <span className="text-[11px] uppercase tracking-[0.35em] text-[#D9D1C5] font-light">
+          <div className="space-y-2.5">
+            <span className="text-xs uppercase tracking-[0.28em] text-[#E6DFD3] font-medium">
               Design Contemporâneo & Alta Marcenaria
             </span>
             <h1 className="font-serif text-4xl sm:text-5xl lg:text-6xl font-normal leading-[1.1] tracking-tight text-white text-balance">
@@ -31,8 +31,8 @@ export const Hero: React.FC = () => {
             </h1>
           </div>
 
-          <p className="text-sm sm:text-base text-[#D9D1C5] font-light leading-relaxed max-w-xl text-balance">
-            Uma curadoria de peças que traduzem elegância, autenticidade e personalidade.
+          <p className="text-base sm:text-lg text-[#EAE4DA] font-normal leading-relaxed max-w-xl text-balance">
+            Uma seleção de peças que traduzem elegância, autenticidade e personalidade.
           </p>
 
           <div className="flex flex-wrap items-center gap-4 pt-2">
@@ -41,10 +41,10 @@ export const Hero: React.FC = () => {
                 setCurrentView('catalog');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="px-6 py-3.5 bg-white text-[#242424] hover:bg-[#A58A60] hover:text-white transition-all text-xs uppercase tracking-[0.18em] font-medium rounded flex items-center gap-2 cursor-pointer shadow-sm"
+              className="px-6 py-3.5 bg-white text-[#242424] hover:bg-[#A58A60] hover:text-white transition-all text-xs sm:text-sm uppercase tracking-[0.15em] font-medium rounded flex items-center gap-2 cursor-pointer shadow-sm"
             >
               <span>Explorar Coleção</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-4 h-4" />
             </button>
 
             <button
@@ -52,7 +52,7 @@ export const Hero: React.FC = () => {
                 setCurrentView('about');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="px-6 py-3.5 bg-transparent border border-white/60 text-white hover:border-white hover:bg-white/10 transition-all text-xs uppercase tracking-[0.18em] font-medium rounded cursor-pointer backdrop-blur-xs"
+              className="px-6 py-3.5 bg-transparent border border-white/70 text-white hover:border-white hover:bg-white/15 transition-all text-xs sm:text-sm uppercase tracking-[0.15em] font-medium rounded cursor-pointer backdrop-blur-xs"
             >
               Conheça a Oro Casa
             </button>

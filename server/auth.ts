@@ -199,3 +199,41 @@ export function resolveGoogleRedirectUri(req: Request, requestedOrigin?: string)
   const host = req.get('host') || 'localhost:3000';
   return `${protoHeader || 'http'}://${host}/auth/callback`;
 }
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string | null | undefined): boolean {
+  if (!storedHash || !storedHash.startsWith('scrypt:')) return false;
+  const parts = storedHash.split(':');
+  if (parts.length !== 3) return false;
+  const [, salt, hexHash] = parts;
+  if (!salt || !hexHash) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(hexHash, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+export function hashResetSecret(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+export function generateResetCode(): string {
+  return String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+}
+
+export function getResendConfig() {
+  const apiKey = process.env.RESEND_API_KEY?.trim() || '';
+  const configured = Boolean(apiKey && apiKey !== 'MY_RESEND_API_KEY');
+  const fromEmail = process.env.RESEND_FROM_EMAIL?.trim() || 'ORO CASA <naoresponda@jssoftware.com.br>';
+  return { apiKey, fromEmail, configured };
+}
+

@@ -468,6 +468,7 @@ export const SkpConverterView: React.FC = () => {
                 productName={convertedFileName || 'Modelo Convertido'}
                 productCategory="sofas-poltronas"
                 allowFinishCustomization={false}
+                className="h-full"
               />
             </div>
           </div>
