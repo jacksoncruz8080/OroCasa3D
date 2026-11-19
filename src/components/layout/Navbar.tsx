@@ -15,6 +15,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { OroCasaLogo } from '../common/OroCasaLogo.tsx';
+import { clearCatalogScrollRestore } from '../public/CatalogView.tsx';
 
 export const Navbar: React.FC = () => {
   const {
@@ -59,10 +60,16 @@ export const Navbar: React.FC = () => {
   ];
 
   const navigateAndClose = (view: Parameters<typeof setCurrentView>[0]) => {
+    const returningToCatalogFromProduct = view === 'catalog' && currentView === 'product-detail';
+    if (view !== 'catalog' && view !== 'product-detail') {
+      clearCatalogScrollRestore();
+    }
     setCurrentView(view);
     setRoleDropdownOpen(false);
     setMobileMenuOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!returningToCatalogFromProduct) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const roleLabel =

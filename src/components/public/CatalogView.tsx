@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { Product, ProductCategory } from '../../types/index.ts';
 import { filterProducts } from '../../utils/calculations.ts';
@@ -18,6 +18,63 @@ import {
   Loader2
 } from 'lucide-react';
 
+type CatalogSort = 'featured' | 'name-asc' | 'name-desc' | 'price-asc' | 'price-desc';
+
+interface PersistedCatalogState {
+  searchQuery: string;
+  selectedCategory: ProductCategory | 'all';
+  selectedEnvironment: string;
+  selectedStyle: string;
+  selectedManufacturer: string;
+  onlyInStock: boolean;
+  sortBy: CatalogSort;
+  page: number;
+  pageSize: number;
+  scrollY: number;
+  shouldRestoreScroll: boolean;
+  pagedProducts: Product[] | null;
+  totalItems: number;
+  totalPages: number;
+  serverCategoryCounts: Record<string, number> | null;
+  serverTotalPublished: number | null;
+}
+
+const persistedCatalogState: PersistedCatalogState = {
+  searchQuery: '',
+  selectedCategory: 'all',
+  selectedEnvironment: 'all',
+  selectedStyle: 'all',
+  selectedManufacturer: 'all',
+  onlyInStock: false,
+  sortBy: 'featured',
+  page: 1,
+  pageSize: 12,
+  scrollY: 0,
+  shouldRestoreScroll: false,
+  pagedProducts: null,
+  totalItems: 0,
+  totalPages: 1,
+  serverCategoryCounts: null,
+  serverTotalPublished: null,
+};
+
+export function clearCatalogScrollRestore(): void {
+  persistedCatalogState.shouldRestoreScroll = false;
+}
+
+function consumePreselectedCategory(): ProductCategory | null {
+  try {
+    const savedCat = sessionStorage.getItem('oro_selected_category');
+    if (savedCat) {
+      sessionStorage.removeItem('oro_selected_category');
+      return savedCat as ProductCategory;
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return null;
+}
+
 export const CatalogView: React.FC = () => {
   const { 
     products, 
@@ -34,40 +91,133 @@ export const CatalogView: React.FC = () => {
     openAddToLibraryModal
   } = useApp();
 
-  // Filter states
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'all'>('all');
-  const [selectedEnvironment, setSelectedEnvironment] = useState<string>('all');
-  const [selectedStyle, setSelectedStyle] = useState<string>('all');
-  const [selectedManufacturer, setSelectedManufacturer] = useState<string>('all');
-  const [onlyInStock, setOnlyInStock] = useState(false);
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-  const [sortBy, setSortBy] = useState<'featured' | 'name-asc' | 'name-desc' | 'price-asc' | 'price-desc'>('featured');
-
-  // Pagination state (server-side)
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(12);
-  const [pagedProducts, setPagedProducts] = useState<Product[] | null>(null);
-  const [totalItems, setTotalItems] = useState<number>(0);
-  const [totalPages, setTotalPages] = useState<number>(1);
-  const [serverCategoryCounts, setServerCategoryCounts] = useState<Record<string, number> | null>(null);
-  const [serverTotalPublished, setServerTotalPublished] = useState<number | null>(null);
-  const [isLoadingPage, setIsLoadingPage] = useState<boolean>(false);
-  const gridTopRef = useRef<HTMLDivElement | null>(null);
-
-  // Check if a category was pre-selected from homepage
-  useEffect(() => {
-    const savedCat = sessionStorage.getItem('oro_selected_category');
-    if (savedCat) {
-      setSelectedCategory(savedCat as ProductCategory);
-      sessionStorage.removeItem('oro_selected_category');
+  // Synchronously resolve pre-selected category from homepage (if any) before initializing state
+  const initialPreselectedCategoryRef = useRef<ProductCategory | null | undefined>(undefined);
+  if (initialPreselectedCategoryRef.current === undefined) {
+    const preselected = consumePreselectedCategory();
+    initialPreselectedCategoryRef.current = preselected;
+    if (preselected) {
+      persistedCatalogState.searchQuery = '';
+      persistedCatalogState.selectedCategory = preselected;
+      persistedCatalogState.selectedEnvironment = 'all';
+      persistedCatalogState.selectedStyle = 'all';
+      persistedCatalogState.selectedManufacturer = 'all';
+      persistedCatalogState.onlyInStock = false;
+      persistedCatalogState.sortBy = 'featured';
+      persistedCatalogState.page = 1;
+      persistedCatalogState.scrollY = 0;
+      persistedCatalogState.shouldRestoreScroll = false;
+      persistedCatalogState.pagedProducts = null;
     }
+  }
+
+  // Filter states (restored from persisted catalog state across navigation)
+  const [searchQuery, setSearchQuery] = useState(persistedCatalogState.searchQuery);
+  const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'all'>(
+    persistedCatalogState.selectedCategory
+  );
+  const [selectedEnvironment, setSelectedEnvironment] = useState<string>(
+    persistedCatalogState.selectedEnvironment
+  );
+  const [selectedStyle, setSelectedStyle] = useState<string>(persistedCatalogState.selectedStyle);
+  const [selectedManufacturer, setSelectedManufacturer] = useState<string>(
+    persistedCatalogState.selectedManufacturer
+  );
+  const [onlyInStock, setOnlyInStock] = useState(persistedCatalogState.onlyInStock);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [sortBy, setSortBy] = useState<CatalogSort>(persistedCatalogState.sortBy);
+
+  // Pagination state (server-side, restored from persisted catalog state)
+  const [page, setPage] = useState(persistedCatalogState.page);
+  const [pageSize, setPageSize] = useState(persistedCatalogState.pageSize);
+  const [pagedProducts, setPagedProducts] = useState<Product[] | null>(
+    persistedCatalogState.pagedProducts
+  );
+  const [totalItems, setTotalItems] = useState<number>(persistedCatalogState.totalItems);
+  const [totalPages, setTotalPages] = useState<number>(persistedCatalogState.totalPages);
+  const [serverCategoryCounts, setServerCategoryCounts] = useState<Record<string, number> | null>(
+    persistedCatalogState.serverCategoryCounts
+  );
+  const [serverTotalPublished, setServerTotalPublished] = useState<number | null>(
+    persistedCatalogState.serverTotalPublished
+  );
+  const [isLoadingPage, setIsLoadingPage] = useState<boolean>(false);
+  const isRestoringScrollRef = useRef<boolean>(false);
+
+  // Keep persisted state synchronized with current filters & pagination
+  useEffect(() => {
+    persistedCatalogState.searchQuery = searchQuery;
+    persistedCatalogState.selectedCategory = selectedCategory;
+    persistedCatalogState.selectedEnvironment = selectedEnvironment;
+    persistedCatalogState.selectedStyle = selectedStyle;
+    persistedCatalogState.selectedManufacturer = selectedManufacturer;
+    persistedCatalogState.onlyInStock = onlyInStock;
+    persistedCatalogState.sortBy = sortBy;
+    persistedCatalogState.page = page;
+    persistedCatalogState.pageSize = pageSize;
+  }, [
+    searchQuery,
+    selectedCategory,
+    selectedEnvironment,
+    selectedStyle,
+    selectedManufacturer,
+    onlyInStock,
+    sortBy,
+    page,
+    pageSize,
+  ]);
+
+  // Track current scroll position while browsing the catalog
+  useEffect(() => {
+    const handleScroll = () => {
+      if (isRestoringScrollRef.current) return;
+      persistedCatalogState.scrollY = window.scrollY;
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Reset to page 1 whenever filters, sorting, or page size change
-  useEffect(() => {
-    setPage(1);
-  }, [searchQuery, selectedCategory, selectedEnvironment, selectedStyle, selectedManufacturer, onlyInStock, sortBy, pageSize]);
+  // Restore exact scroll position when returning from ProductDetailView
+  useLayoutEffect(() => {
+    if (!persistedCatalogState.shouldRestoreScroll) return;
+    const targetY = persistedCatalogState.scrollY;
+
+    if (targetY <= 0) {
+      persistedCatalogState.shouldRestoreScroll = false;
+      return;
+    }
+
+    isRestoringScrollRef.current = true;
+    window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+      raf2 = window.requestAnimationFrame(() => {
+        window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+        persistedCatalogState.shouldRestoreScroll = false;
+        isRestoringScrollRef.current = false;
+      });
+    });
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+      isRestoringScrollRef.current = false;
+    };
+  }, []);
+
+  const scrollToTopOfCatalog = () => {
+    persistedCatalogState.scrollY = 0;
+    persistedCatalogState.shouldRestoreScroll = false;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenProduct = (productId: string) => {
+    persistedCatalogState.scrollY = window.scrollY;
+    persistedCatalogState.shouldRestoreScroll = true;
+    navigateToProduct(productId);
+  };
 
   // Fetch paginated products from server
   useEffect(() => {
@@ -95,6 +245,11 @@ export const CatalogView: React.FC = () => {
         }
         setServerCategoryCounts(res.categoryCounts);
         setServerTotalPublished(res.totalPublished);
+        persistedCatalogState.pagedProducts = res.products;
+        persistedCatalogState.totalItems = res.total;
+        persistedCatalogState.totalPages = res.totalPages;
+        persistedCatalogState.serverCategoryCounts = res.categoryCounts;
+        persistedCatalogState.serverTotalPublished = res.totalPublished;
       } catch {
         if (!active) return;
         setPagedProducts(null);
@@ -157,14 +312,63 @@ export const CatalogView: React.FC = () => {
 
   const handlePageChange = (nextPage: number) => {
     setPage(nextPage);
-    if (gridTopRef.current) {
-      gridTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+    scrollToTopOfCatalog();
   };
 
   const closeMobileFilters = () => setMobileFiltersOpen(false);
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setPage(1);
+    if (window.scrollY > 0) {
+      scrollToTopOfCatalog();
+    } else {
+      persistedCatalogState.scrollY = 0;
+      persistedCatalogState.shouldRestoreScroll = false;
+    }
+  };
+
+  const handleCategorySelect = (cat: ProductCategory | 'all') => {
+    setSelectedCategory(cat);
+    setPage(1);
+    closeMobileFilters();
+    scrollToTopOfCatalog();
+  };
+
+  const handleEnvironmentSelect = (envId: string) => {
+    setSelectedEnvironment(envId);
+    setPage(1);
+    closeMobileFilters();
+    scrollToTopOfCatalog();
+  };
+
+  const handleStyleSelect = (styleId: string) => {
+    setSelectedStyle(styleId);
+    setPage(1);
+    closeMobileFilters();
+    scrollToTopOfCatalog();
+  };
+
+  const handleManufacturerSelect = (mfgId: string) => {
+    setSelectedManufacturer(mfgId);
+    setPage(1);
+    closeMobileFilters();
+    scrollToTopOfCatalog();
+  };
+
+  const handleSortChange = (nextSort: CatalogSort) => {
+    setSortBy(nextSort);
+    setPage(1);
+    closeMobileFilters();
+    scrollToTopOfCatalog();
+  };
+
+  const handleInStockToggle = (checked: boolean) => {
+    setOnlyInStock(checked);
+    setPage(1);
+    closeMobileFilters();
+    scrollToTopOfCatalog();
+  };
 
   const resetFilters = () => {
     setSearchQuery('');
@@ -176,6 +380,7 @@ export const CatalogView: React.FC = () => {
     setSortBy('featured');
     setPage(1);
     closeMobileFilters();
+    scrollToTopOfCatalog();
   };
 
   const hasActiveFilters = 
@@ -271,14 +476,14 @@ export const CatalogView: React.FC = () => {
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => handleSearchChange(e.target.value)}
                   placeholder="Nome, código ou material..."
                   className="w-full pl-9 pr-8 py-2.5 text-sm bg-[#F7F6F2] border border-[#D9D1C5]/80 rounded text-[#242424] placeholder-[#6B6762] focus:outline-none focus:border-[#A58A60]"
                 />
                 {searchQuery && (
                   <button
                     type="button"
-                    onClick={() => setSearchQuery('')}
+                    onClick={() => handleSearchChange('')}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5A5752] hover:text-[#242424] cursor-pointer"
                     aria-label="Limpar busca"
                   >
@@ -296,10 +501,7 @@ export const CatalogView: React.FC = () => {
               <div className="space-y-1">
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedCategory('all');
-                    closeMobileFilters();
-                  }}
+                  onClick={() => handleCategorySelect('all')}
                   className={`w-full flex items-center justify-between px-3 py-2.5 rounded text-sm transition-colors cursor-pointer ${
                     selectedCategory === 'all'
                       ? 'bg-[#242424] text-white font-medium'
@@ -317,10 +519,7 @@ export const CatalogView: React.FC = () => {
                     <button
                       key={cat.id}
                       type="button"
-                      onClick={() => {
-                        setSelectedCategory(cat.id);
-                        closeMobileFilters();
-                      }}
+                      onClick={() => handleCategorySelect(cat.id)}
                       className={`w-full flex items-center justify-between px-3 py-2.5 rounded text-sm transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#242424] text-white font-medium'
@@ -349,10 +548,7 @@ export const CatalogView: React.FC = () => {
                     <button
                       key={env.id}
                       type="button"
-                      onClick={() => {
-                        setSelectedEnvironment(env.id);
-                        closeMobileFilters();
-                      }}
+                      onClick={() => handleEnvironmentSelect(env.id)}
                       className={`w-full text-left px-3 py-2 rounded text-sm transition-colors flex items-center justify-between cursor-pointer ${
                         active
                           ? 'bg-[#F7F6F2] text-[#242424] font-semibold border border-[#A58A60]/70'
@@ -374,10 +570,7 @@ export const CatalogView: React.FC = () => {
               </label>
               <select
                 value={selectedStyle}
-                onChange={(e) => {
-                  setSelectedStyle(e.target.value);
-                  closeMobileFilters();
-                }}
+                onChange={(e) => handleStyleSelect(e.target.value)}
                 className="w-full px-3 py-2.5 bg-[#F7F6F2] border border-[#D9D1C5]/80 rounded text-sm text-[#242424] focus:outline-none focus:border-[#A58A60]"
               >
                 {styles.map((s) => (
@@ -395,10 +588,7 @@ export const CatalogView: React.FC = () => {
               </label>
               <select
                 value={selectedManufacturer}
-                onChange={(e) => {
-                  setSelectedManufacturer(e.target.value);
-                  closeMobileFilters();
-                }}
+                onChange={(e) => handleManufacturerSelect(e.target.value)}
                 className="w-full px-3 py-2.5 bg-[#F7F6F2] border border-[#D9D1C5]/80 rounded text-sm text-[#242424] focus:outline-none focus:border-[#A58A60]"
               >
                 <option value="all">Todos os Fabricantes</option>
@@ -417,10 +607,7 @@ export const CatalogView: React.FC = () => {
               </label>
               <select
                 value={sortBy}
-                onChange={(e) => {
-                  setSortBy(e.target.value as any);
-                  closeMobileFilters();
-                }}
+                onChange={(e) => handleSortChange(e.target.value as CatalogSort)}
                 className="w-full px-3 py-2.5 bg-[#F7F6F2] border border-[#D9D1C5]/80 rounded text-sm text-[#242424] focus:outline-none focus:border-[#A58A60]"
               >
                 <option value="featured">Destaques ORO CASA</option>
@@ -441,10 +628,7 @@ export const CatalogView: React.FC = () => {
                 <input
                   type="checkbox"
                   checked={onlyInStock}
-                  onChange={(e) => {
-                    setOnlyInStock(e.target.checked);
-                    closeMobileFilters();
-                  }}
+                  onChange={(e) => handleInStockToggle(e.target.checked)}
                   className="rounded border-[#D9D1C5] text-[#A58A60] focus:ring-0 w-4 h-4"
                 />
                 <span>Apenas Pronta Entrega</span>
@@ -464,7 +648,7 @@ export const CatalogView: React.FC = () => {
           </aside>
 
           {/* RIGHT MAIN AREA: Counter & Product Grid */}
-          <div ref={gridTopRef} className="flex-1 min-w-0 space-y-6 w-full scroll-mt-24">
+          <div className="flex-1 min-w-0 space-y-6 w-full scroll-mt-24">
             {/* Results counter and comparison indicator */}
             <div className="flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-[#5A5752] bg-white px-4 py-3.5 rounded border border-[#D9D1C5]/50">
               <div className="flex items-center gap-2">
@@ -527,7 +711,7 @@ export const CatalogView: React.FC = () => {
                     >
                       {/* Image Viewport */}
                       <div
-                        onClick={() => navigateToProduct(product.id)}
+                        onClick={() => handleOpenProduct(product.id)}
                         className="relative aspect-[4/3] bg-[#EFECE6] overflow-hidden cursor-pointer"
                       >
                         <img
@@ -603,7 +787,7 @@ export const CatalogView: React.FC = () => {
                           </div>
 
                           <h3
-                            onClick={() => navigateToProduct(product.id)}
+                            onClick={() => handleOpenProduct(product.id)}
                             className="font-serif text-xl text-[#242424] font-medium hover:text-[#A58A60] transition-colors cursor-pointer"
                           >
                             {product.name}
@@ -632,7 +816,7 @@ export const CatalogView: React.FC = () => {
 
                             <button
                               type="button"
-                              onClick={() => navigateToProduct(product.id)}
+                              onClick={() => handleOpenProduct(product.id)}
                               className="px-3 py-1.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                             >
                               <span>Ver Detalhes</span>
@@ -712,6 +896,7 @@ export const CatalogView: React.FC = () => {
               onPageSizeChange={(nextSize) => {
                 setPageSize(nextSize);
                 setPage(1);
+                scrollToTopOfCatalog();
               }}
               pageSizeOptions={[12, 24, 48]}
             />

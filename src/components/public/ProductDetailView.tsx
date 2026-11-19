@@ -23,6 +23,7 @@ import {
   X
 } from 'lucide-react';
 import { formatBRL, formatDimensions } from '../../utils/calculations.ts';
+import { clearCatalogScrollRestore } from './CatalogView.tsx';
 import { getThumbnailUrl } from '../../lib/imageUtils.ts';
 import { FurnitureViewer3D } from '../3d/FurnitureViewer3D.tsx';
 import { downloadProductSkpFile } from '../3d/modelStore.ts';
@@ -590,6 +591,7 @@ export const ProductDetailView: React.FC = () => {
             </div>
             <button
               onClick={() => {
+                clearCatalogScrollRestore();
                 setCurrentView('catalog');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
