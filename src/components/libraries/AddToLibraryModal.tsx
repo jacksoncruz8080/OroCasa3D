@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { Check, FolderPlus, Globe, Lock, Plus, X, Loader2, Trash2 } from 'lucide-react';
 import { LibraryVisibility } from '../../types/index.ts';
+import { LibraryCover } from './LibraryCover.tsx';
 
 export const AddToLibraryModal: React.FC = () => {
   const {
@@ -13,6 +14,7 @@ export const AddToLibraryModal: React.FC = () => {
     removeProductFromLibrary,
     createLibrary,
     setCurrentView,
+    currentUser,
   } = useApp();
 
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -49,7 +51,7 @@ export const AddToLibraryModal: React.FC = () => {
       const created = await createLibrary({
         name: newLibName.trim(),
         description: newLibDesc.trim(),
-        coverImage: product.images[0] || '/src/assets/images/oro_hero_living_1794251818175.jpg',
+        coverImage: '',
         visibility: newLibVisibility,
       });
       if (created) {
@@ -163,11 +165,12 @@ export const AddToLibraryModal: React.FC = () => {
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-11 h-11 rounded overflow-hidden bg-[#EFECE6] shrink-0">
-                        <img
-                          src={lib.coverImage}
+                        <LibraryCover
+                          coverImage={lib.coverImage}
+                          previewImages={lib.previewImages}
+                          ownerName={lib.owner?.name || currentUser?.name}
                           alt={lib.name}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
+                          size="sm"
                         />
                       </div>
                       <div className="min-w-0">

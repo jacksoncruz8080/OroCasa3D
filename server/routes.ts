@@ -3,6 +3,8 @@ import type { Response } from 'express';
 import crypto from 'crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
+  parseAvatarPosition,
+  sanitizeAvatarPosition,
   serializeProductRow,
   serializeUserRow,
   type DbLibraryRow,
@@ -46,12 +48,13 @@ function hydrateLibrary(
   includeItems: boolean
 ) {
   const owner = db
-    .prepare('SELECT id, name, photo_url, professional_type, company FROM users WHERE id = ?')
+    .prepare('SELECT id, name, photo_url, photo_position, professional_type, company FROM users WHERE id = ?')
     .get(lib.user_id) as
     | {
         id: string;
         name: string;
         photo_url: string | null;
+        photo_position?: string | null;
         professional_type: DbProfessionalType;
         company: string | null;
       }
@@ -68,15 +71,17 @@ function hydrateLibrary(
        JOIN products p ON p.id = lp.product_id
        WHERE lp.library_id = ?
        ORDER BY lp.position ASC
-       LIMIT 4`
+       LIMIT 8`
     )
     .all(lib.id) as Array<{ images_json: string }>;
 
   const previewImages: string[] = [];
   for (const pr of previewRows) {
+    if (previewImages.length >= 4) break;
     try {
       const imgs = JSON.parse(pr.images_json) as string[];
-      if (imgs[0]) previewImages.push(imgs[0]);
+      const firstValid = imgs.find((u) => typeof u === 'string' && u.trim().length > 0);
+      if (firstValid) previewImages.push(firstValid.trim());
     } catch {
       // skip invalid json
     }
@@ -120,12 +125,22 @@ function hydrateLibrary(
     }));
   }
 
+  const hasLibraryOverride = lib.owner_photo_url !== null && lib.owner_photo_url !== undefined;
+  const resolvedOwnerPhoto = hasLibraryOverride
+    ? lib.owner_photo_url || undefined
+    : owner?.photo_url || undefined;
+  const resolvedOwnerPosition = hasLibraryOverride
+    ? parseAvatarPosition(lib.owner_photo_position)
+    : parseAvatarPosition(owner?.photo_position);
+
   return {
     id: lib.id,
     userId: lib.user_id,
     name: lib.name,
     description: lib.description,
     coverImage: lib.cover_image,
+    ownerPhotoUrl: lib.owner_photo_url ?? null,
+    ownerPhotoPosition: parseAvatarPosition(lib.owner_photo_position),
     visibility: lib.visibility,
     createdAt: lib.created_at,
     updatedAt: lib.updated_at,
@@ -135,7 +150,8 @@ function hydrateLibrary(
       ? {
           id: owner.id,
           name: owner.name,
-          photoUrl: owner.photo_url || undefined,
+          photoUrl: resolvedOwnerPhoto,
+          photoPosition: resolvedOwnerPosition,
           professionalType: owner.professional_type,
           company: owner.company || undefined,
         }
@@ -169,6 +185,7 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
       city?: string;
       state?: string;
       photoUrl?: string;
+      photoPosition?: unknown;
     };
 
     const nextName = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : user.name;
@@ -182,10 +199,18 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
     const nextCity = typeof body.city === 'string' ? body.city.trim() : user.city;
     const nextState = typeof body.state === 'string' ? body.state.trim() : user.state;
     const nextPhoto = typeof body.photoUrl === 'string' ? body.photoUrl.trim() : user.photo_url;
+    let nextPhotoPos: string | null = user.photo_position ?? null;
+    if ('photoPosition' in body) {
+      const sanitized = sanitizeAvatarPosition(body.photoPosition);
+      nextPhotoPos = sanitized ? JSON.stringify(sanitized) : null;
+    }
+    if (!nextPhoto) {
+      nextPhotoPos = null;
+    }
 
     db.prepare(
       `UPDATE users
-       SET name = ?, phone = ?, professional_type = ?, company = ?, caurcau = ?, city = ?, state = ?, photo_url = ?
+       SET name = ?, phone = ?, professional_type = ?, company = ?, caurcau = ?, city = ?, state = ?, photo_url = ?, photo_position = ?
        WHERE id = ?`
     ).run(
       nextName,
@@ -196,6 +221,7 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
       nextCity || null,
       nextState || null,
       nextPhoto || null,
+      nextPhotoPos,
       user.id
     );
 
@@ -542,20 +568,28 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
         company?: string;
       };
 
-      let email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (!body.onboardingToken || typeof body.onboardingToken !== 'string') {
+        res.status(401).json({
+          success: false,
+          error: 'Sessão de cadastro Google inválida ou expirada. Faça login com e-mail e senha ou tente novamente com o Google.',
+        });
+        return;
+      }
+
+      const verified = verifyOnboardingToken(body.onboardingToken);
+      if (!verified) {
+        res.status(401).json({
+          success: false,
+          error: 'Sessão de cadastro Google expirada. Tente novamente.',
+        });
+        return;
+      }
+
+      const email = verified.email.toLowerCase();
       let defaultName = typeof body.name === 'string' ? body.name.trim() : '';
       let photoUrl = typeof body.photoUrl === 'string' ? body.photoUrl.trim() : '';
-
-      if (body.onboardingToken) {
-        const verified = verifyOnboardingToken(body.onboardingToken);
-        if (!verified) {
-          res.status(400).json({ success: false, error: 'Sessão de cadastro Google expirada. Tente novamente.' });
-          return;
-        }
-        email = verified.email.toLowerCase();
-        if (!defaultName) defaultName = verified.name;
-        if (!photoUrl && verified.photoUrl) photoUrl = verified.photoUrl;
-      }
+      if (!defaultName) defaultName = verified.name;
+      if (!photoUrl && verified.photoUrl) photoUrl = verified.photoUrl;
 
       if (!defaultName || !email || !email.includes('@')) {
         res.status(400).json({ success: false, error: 'Nome completo e e-mail válido são obrigatórios.' });
@@ -989,40 +1023,6 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
     }
   });
 
-  app.post('/api/auth/demo-switch', jsonParser, (req: AuthenticatedRequest, res: Response) => {
-    const db = getDatabase();
-    const body = (req.body || {}) as { role?: string };
-    const targetRole = body.role;
-
-    if (targetRole === 'guest') {
-      clearSessionCookie(req, res);
-      res.json({ success: true, token: null, user: null });
-      return;
-    }
-
-    let user: DbUserRow | undefined;
-    if (targetRole === 'admin') {
-      user = db.prepare("SELECT * FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1").get() as DbUserRow | undefined;
-    } else if (targetRole === 'sales') {
-      user = db
-        .prepare("SELECT * FROM users WHERE role = 'user' AND professional_type = 'seller' AND status = 'active' LIMIT 1")
-        .get() as DbUserRow | undefined;
-    } else if (targetRole === 'architect') {
-      user = db
-        .prepare("SELECT * FROM users WHERE role = 'user' AND professional_type = 'architect' AND status = 'active' LIMIT 1")
-        .get() as DbUserRow | undefined;
-    }
-
-    if (!user) {
-      res.status(404).json({ success: false, error: 'Perfil de demonstração não encontrado.' });
-      return;
-    }
-
-    const token = createSessionToken(user.id);
-    setSessionCookie(req, res, token);
-    res.json({ success: true, token, user: serializeUserRow(user) });
-  });
-
   app.post('/api/auth/logout', (req: AuthenticatedRequest, res: Response) => {
     clearSessionCookie(req, res);
     res.json({ success: true });
@@ -1044,12 +1044,118 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
     const isAdmin = req.authUser?.role === 'admin';
     const includePrice = Boolean(req.authUser);
 
-    const rows = isAdmin
-      ? (db.prepare('SELECT * FROM products ORDER BY featured DESC, created_at DESC').all() as unknown as DbProductRow[])
-      : (db.prepare('SELECT * FROM products WHERE published = 1 ORDER BY featured DESC, created_at DESC').all() as unknown as DbProductRow[]);
+    const hasPaginationOrFilter =
+      req.query.page !== undefined ||
+      req.query.limit !== undefined ||
+      req.query.q !== undefined ||
+      req.query.category !== undefined ||
+      req.query.environment !== undefined ||
+      req.query.style !== undefined ||
+      req.query.manufacturerId !== undefined ||
+      req.query.onlyInStock !== undefined ||
+      req.query.sort !== undefined;
+
+    if (!hasPaginationOrFilter) {
+      const rows = isAdmin
+        ? (db.prepare('SELECT * FROM products ORDER BY featured DESC, created_at DESC').all() as unknown as DbProductRow[])
+        : (db.prepare('SELECT * FROM products WHERE published = 1 ORDER BY featured DESC, created_at DESC').all() as unknown as DbProductRow[]);
+
+      res.json({
+        products: rows.map((row) => serializeProductRow(row, includePrice)),
+      });
+      return;
+    }
+
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const category = typeof req.query.category === 'string' ? req.query.category.trim() : 'all';
+    const environment = typeof req.query.environment === 'string' ? req.query.environment.trim() : 'all';
+    const style = typeof req.query.style === 'string' ? req.query.style.trim() : 'all';
+    const manufacturerId = typeof req.query.manufacturerId === 'string' ? req.query.manufacturerId.trim() : 'all';
+    const onlyInStock = req.query.onlyInStock === 'true' || req.query.onlyInStock === '1';
+    const sort = typeof req.query.sort === 'string' ? req.query.sort : 'featured';
+    const includeUnpublished = isAdmin && (req.query.includeUnpublished === 'true' || req.query.includeUnpublished === '1');
+
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 12;
+    const rawPage = Number(req.query.page);
+    const requestedPage = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+
+    const conditions: string[] = [];
+    const params: Array<string | number> = [];
+
+    if (!includeUnpublished) {
+      conditions.push('published = 1');
+    }
+    if (category && category !== 'all') {
+      conditions.push('category = ?');
+      params.push(category);
+    }
+    if (environment && environment !== 'all') {
+      conditions.push('environment = ?');
+      params.push(environment);
+    }
+    if (style && style !== 'all') {
+      conditions.push('style = ?');
+      params.push(style);
+    }
+    if (manufacturerId && manufacturerId !== 'all') {
+      conditions.push('manufacturer_id = ?');
+      params.push(manufacturerId);
+    }
+    if (onlyInStock) {
+      conditions.push('in_stock = 1');
+    }
+    if (q) {
+      const like = `%${q}%`;
+      conditions.push(
+        '(LOWER(name) LIKE ? OR LOWER(code) LIKE ? OR LOWER(short_description) LIKE ? OR LOWER(materials_json) LIKE ? OR LOWER(finishes_json) LIKE ? OR LOWER(COALESCE(designer, \'\')) LIKE ?)'
+      );
+      params.push(like, like, like, like, like, like);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    let orderClause = 'ORDER BY featured DESC, created_at DESC';
+    if (sort === 'name-asc') {
+      orderClause = 'ORDER BY LOWER(name) ASC, created_at DESC';
+    } else if (sort === 'name-desc') {
+      orderClause = 'ORDER BY LOWER(name) DESC, created_at DESC';
+    } else if (sort === 'price-asc' && includePrice) {
+      orderClause = 'ORDER BY price ASC, LOWER(name) ASC';
+    } else if (sort === 'price-desc' && includePrice) {
+      orderClause = 'ORDER BY price DESC, LOWER(name) ASC';
+    }
+
+    const countRow = db
+      .prepare(`SELECT COUNT(*) as total FROM products ${whereClause}`)
+      .get(...params) as { total: number };
+    const total = countRow.total;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const page = Math.min(requestedPage, totalPages);
+    const offset = (page - 1) * limit;
+
+    const rows = db
+      .prepare(`SELECT * FROM products ${whereClause} ${orderClause} LIMIT ? OFFSET ?`)
+      .all(...params, limit, offset) as unknown as DbProductRow[];
+
+    const catCountRows = db
+      .prepare('SELECT category, COUNT(*) as count FROM products WHERE published = 1 GROUP BY category')
+      .all() as Array<{ category: string; count: number }>;
+    const categoryCounts: Record<string, number> = {};
+    let totalPublished = 0;
+    for (const r of catCountRows) {
+      categoryCounts[r.category] = r.count;
+      totalPublished += r.count;
+    }
 
     res.json({
       products: rows.map((row) => serializeProductRow(row, includePrice)),
+      total,
+      page,
+      limit,
+      totalPages,
+      categoryCounts,
+      totalPublished,
     });
   });
 
@@ -1089,6 +1195,14 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
       return;
     }
 
+    const cleanedImages = Array.isArray(p.images)
+      ? p.images.map((u) => (typeof u === 'string' ? u.trim() : '')).filter(Boolean)
+      : [];
+    if (cleanedImages.length === 0) {
+      res.status(400).json({ success: false, error: 'Adicione pelo menos uma foto do produto antes de salvar.' });
+      return;
+    }
+
     const id = p.id || `prod-${Date.now()}`;
     const now = new Date().toISOString();
 
@@ -1112,7 +1226,7 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
       JSON.stringify(p.dimensions || { widthCm: 200, heightCm: 75, depthCm: 90 }),
       JSON.stringify(p.materials || []),
       JSON.stringify(p.finishes || []),
-      JSON.stringify(p.images || ['/src/assets/images/oro_sofa_verona_1794251819128.jpg']),
+      JSON.stringify(cleanedImages),
       Number(p.price) || 0,
       p.sketchUpFileName || null,
       p.sketchUpFileSize || null,
@@ -1144,6 +1258,18 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
     }
 
     const u = (req.body || {}) as Record<string, unknown>;
+    let nextImagesJson = existing.images_json;
+    if (u.images !== undefined) {
+      const cleanedImages = Array.isArray(u.images)
+        ? u.images.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
+        : [];
+      if (cleanedImages.length === 0) {
+        res.status(400).json({ success: false, error: 'O produto precisa manter pelo menos uma foto.' });
+        return;
+      }
+      nextImagesJson = JSON.stringify(cleanedImages);
+    }
+
     db.prepare(
       `UPDATE products SET
         code = ?, name = ?, category = ?, manufacturer_id = ?, designer = ?,
@@ -1164,7 +1290,7 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
       u.dimensions ? JSON.stringify(u.dimensions) : existing.dimensions_json,
       u.materials ? JSON.stringify(u.materials) : existing.materials_json,
       u.finishes ? JSON.stringify(u.finishes) : existing.finishes_json,
-      u.images ? JSON.stringify(u.images) : existing.images_json,
+      nextImagesJson,
       typeof u.price === 'number' ? u.price : existing.price,
       typeof u.sketchUpFileName === 'string' ? u.sketchUpFileName : existing.sketchup_file_name,
       typeof u.sketchUpFileSize === 'string' ? u.sketchUpFileSize : existing.sketchup_file_size,
@@ -1222,37 +1348,75 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
   // PERSONAL & PUBLIC LIBRARIES
   // ==========================
 
-  // Public listing: NEVER returns private libraries
+  // Public listing: NEVER returns private libraries (supports server-side pagination, filters & sorting)
   app.get('/api/libraries/public', (req: AuthenticatedRequest, res: Response) => {
     const db = getDatabase();
     const includePrice = Boolean(req.authUser);
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
     const profFilter = typeof req.query.professionalType === 'string' ? req.query.professionalType : 'all';
+    const sort = typeof req.query.sort === 'string' ? req.query.sort : 'recent';
 
-    let sql = `
-      SELECT l.*
+    let whereSql = `
       FROM libraries l
       JOIN users u ON u.id = l.user_id
       WHERE l.visibility = 'public' AND u.status = 'active'
     `;
-    const params: string[] = [];
+    const params: Array<string | number> = [];
 
     if (profFilter === 'architect' || profFilter === 'seller') {
-      sql += ` AND u.professional_type = ?`;
+      whereSql += ` AND u.professional_type = ?`;
       params.push(profFilter);
     }
 
     if (q) {
-      sql += ` AND (LOWER(l.name) LIKE ? OR LOWER(l.description) LIKE ? OR LOWER(u.name) LIKE ?)`;
+      whereSql += ` AND (LOWER(l.name) LIKE ? OR LOWER(l.description) LIKE ? OR LOWER(u.name) LIKE ?)`;
       const like = `%${q}%`;
       params.push(like, like, like);
     }
 
-    sql += ` ORDER BY l.updated_at DESC`;
+    let orderClause = 'ORDER BY l.updated_at DESC';
+    if (sort === 'items-desc') {
+      orderClause = 'ORDER BY (SELECT COUNT(*) FROM library_products lp WHERE lp.library_id = l.id) DESC, l.updated_at DESC';
+    } else if (sort === 'name-asc') {
+      orderClause = 'ORDER BY LOWER(l.name) ASC, l.updated_at DESC';
+    }
 
-    const libs = db.prepare(sql).all(...params) as unknown as DbLibraryRow[];
+    const totalRow = db
+      .prepare(`SELECT COUNT(*) as total ${whereSql}`)
+      .get(...params) as { total: number };
+    const total = totalRow.total;
+
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    if (hasPagination) {
+      const rawLimit = Number(req.query.limit);
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(60, Math.max(1, Math.floor(rawLimit))) : 12;
+      const rawPage = Number(req.query.page);
+      const requestedPage = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      const page = Math.min(requestedPage, totalPages);
+      const offset = (page - 1) * limit;
+
+      const libs = db
+        .prepare(`SELECT l.* ${whereSql} ${orderClause} LIMIT ? OFFSET ?`)
+        .all(...params, limit, offset) as unknown as DbLibraryRow[];
+
+      res.json({
+        libraries: libs.map((l) => hydrateLibrary(db, l, includePrice, false)),
+        total,
+        page,
+        limit,
+        totalPages,
+      });
+      return;
+    }
+
+    const libs = db.prepare(`SELECT l.* ${whereSql} ${orderClause}`).all(...params) as unknown as DbLibraryRow[];
     res.json({
       libraries: libs.map((l) => hydrateLibrary(db, l, includePrice, false)),
+      total,
+      page: 1,
+      limit: total || 12,
+      totalPages: 1,
     });
   });
 
@@ -1302,6 +1466,9 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
       name?: string;
       description?: string;
       coverImage?: string;
+      ownerPhotoUrl?: string | null;
+      ownerPhotoPosition?: unknown;
+      applyPhotoToProfile?: boolean;
       visibility?: string;
     };
 
@@ -1313,23 +1480,49 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
 
     const visibility: DbLibraryVisibility = body.visibility === 'public' ? 'public' : 'private';
     const description = typeof body.description === 'string' ? body.description.trim() : '';
-    const coverImage =
-      typeof body.coverImage === 'string' && body.coverImage.trim()
-        ? body.coverImage.trim()
-        : '/src/assets/images/oro_hero_living_1794251818175.jpg';
+    const coverImage = typeof body.coverImage === 'string' ? body.coverImage.trim() : '';
+
+    const hasOwnerPhotoField = 'ownerPhotoUrl' in body;
+    const ownerPhotoUrl =
+      hasOwnerPhotoField && typeof body.ownerPhotoUrl === 'string' ? body.ownerPhotoUrl.trim() : null;
+    const sanitizedPos = ownerPhotoUrl ? sanitizeAvatarPosition(body.ownerPhotoPosition) : undefined;
+    const ownerPhotoPosJson = sanitizedPos ? JSON.stringify(sanitizedPos) : null;
 
     const id = `lib-${crypto.randomUUID().slice(0, 10)}`;
     const now = new Date().toISOString();
 
     db.prepare(
-      `INSERT INTO libraries (id, user_id, name, description, cover_image, visibility, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(id, req.authUser!.id, name, description, coverImage, visibility, now, now);
+      `INSERT INTO libraries (id, user_id, name, description, cover_image, owner_photo_url, owner_photo_position, visibility, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      req.authUser!.id,
+      name,
+      description,
+      coverImage,
+      ownerPhotoUrl,
+      ownerPhotoPosJson,
+      visibility,
+      now,
+      now
+    );
+
+    let updatedUser: ReturnType<typeof serializeUserRow> | undefined;
+    if (body.applyPhotoToProfile && typeof body.ownerPhotoUrl === 'string') {
+      db.prepare('UPDATE users SET photo_url = ?, photo_position = ? WHERE id = ?').run(
+        ownerPhotoUrl || null,
+        ownerPhotoPosJson,
+        req.authUser!.id
+      );
+      const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(req.authUser!.id) as unknown as DbUserRow;
+      updatedUser = serializeUserRow(userRow);
+    }
 
     const created = db.prepare('SELECT * FROM libraries WHERE id = ?').get(id) as unknown as DbLibraryRow;
     res.status(201).json({
       success: true,
       library: hydrateLibrary(db, created, true, true),
+      ...(updatedUser ? { user: updatedUser } : {}),
     });
   });
 
@@ -1351,24 +1544,56 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
       name?: string;
       description?: string;
       coverImage?: string;
+      ownerPhotoUrl?: string | null;
+      ownerPhotoPosition?: unknown;
+      applyPhotoToProfile?: boolean;
       visibility?: string;
     };
 
     const nextName = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : lib.name;
     const nextDesc = typeof body.description === 'string' ? body.description.trim() : lib.description;
-    const nextCover = typeof body.coverImage === 'string' && body.coverImage.trim() ? body.coverImage.trim() : lib.cover_image;
+    const nextCover = typeof body.coverImage === 'string' ? body.coverImage.trim() : lib.cover_image;
     const nextVisibility: DbLibraryVisibility =
       body.visibility === 'public' || body.visibility === 'private' ? body.visibility : lib.visibility;
+
+    let nextOwnerPhoto: string | null = lib.owner_photo_url ?? null;
+    if ('ownerPhotoUrl' in body) {
+      nextOwnerPhoto = typeof body.ownerPhotoUrl === 'string' ? body.ownerPhotoUrl.trim() : null;
+    }
+
+    let nextOwnerPhotoPos: string | null = lib.owner_photo_position ?? null;
+    if ('ownerPhotoPosition' in body) {
+      const sanitized = sanitizeAvatarPosition(body.ownerPhotoPosition);
+      nextOwnerPhotoPos = sanitized ? JSON.stringify(sanitized) : null;
+    }
+    if (!nextOwnerPhoto) {
+      nextOwnerPhotoPos = null;
+    }
+
     const now = new Date().toISOString();
 
     db.prepare(
-      `UPDATE libraries SET name = ?, description = ?, cover_image = ?, visibility = ?, updated_at = ? WHERE id = ?`
-    ).run(nextName, nextDesc, nextCover, nextVisibility, now, id);
+      `UPDATE libraries
+       SET name = ?, description = ?, cover_image = ?, owner_photo_url = ?, owner_photo_position = ?, visibility = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(nextName, nextDesc, nextCover, nextOwnerPhoto, nextOwnerPhotoPos, nextVisibility, now, id);
+
+    let updatedUser: ReturnType<typeof serializeUserRow> | undefined;
+    if (body.applyPhotoToProfile && 'ownerPhotoUrl' in body && typeof body.ownerPhotoUrl === 'string') {
+      db.prepare('UPDATE users SET photo_url = ?, photo_position = ? WHERE id = ?').run(
+        nextOwnerPhoto || null,
+        nextOwnerPhotoPos,
+        req.authUser!.id
+      );
+      const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(req.authUser!.id) as unknown as DbUserRow;
+      updatedUser = serializeUserRow(userRow);
+    }
 
     const updated = db.prepare('SELECT * FROM libraries WHERE id = ?').get(id) as unknown as DbLibraryRow;
     res.json({
       success: true,
       library: hydrateLibrary(db, updated, true, true),
+      ...(updatedUser ? { user: updatedUser } : {}),
     });
   });
 
@@ -1503,6 +1728,166 @@ export function registerApiRoutes(app: express.Express, getDatabase: () => Datab
     res.json({
       success: true,
       library: hydrateLibrary(db, updated, true, true),
+    });
+  });
+
+  // Copy another person's public library (or own library) into the authenticated user's libraries
+  app.post('/api/libraries/:id/copy', jsonParser, requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDatabase();
+    const sourceId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const sourceLib = db.prepare('SELECT * FROM libraries WHERE id = ?').get(sourceId) as DbLibraryRow | undefined;
+
+    if (!sourceLib) {
+      res.status(404).json({ success: false, error: 'Biblioteca de origem não encontrada.' });
+      return;
+    }
+
+    if (sourceLib.visibility === 'private' && sourceLib.user_id !== req.authUser!.id) {
+      res.status(403).json({
+        success: false,
+        error: 'Esta biblioteca é privada e não pode ser copiada.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      mode?: 'new' | 'existing';
+      targetLibraryId?: string;
+      name?: string;
+      description?: string;
+      visibility?: string;
+    };
+
+    const sourceProductRows = db
+      .prepare(
+        `SELECT lp.product_id
+         FROM library_products lp
+         JOIN products p ON p.id = lp.product_id
+         WHERE lp.library_id = ? AND p.published = 1
+         ORDER BY lp.position ASC, lp.added_at ASC`
+      )
+      .all(sourceId) as Array<{ product_id: string }>;
+
+    const sourceProductIds = sourceProductRows.map((r) => r.product_id);
+    const now = new Date().toISOString();
+
+    if (body.mode === 'existing' || body.targetLibraryId) {
+      const targetId = typeof body.targetLibraryId === 'string' ? body.targetLibraryId.trim() : '';
+      if (!targetId) {
+        res.status(400).json({ success: false, error: 'Selecione a biblioteca de destino.' });
+        return;
+      }
+
+      const targetLib = db.prepare('SELECT * FROM libraries WHERE id = ?').get(targetId) as DbLibraryRow | undefined;
+      if (!targetLib) {
+        res.status(404).json({ success: false, error: 'Biblioteca de destino não encontrada.' });
+        return;
+      }
+      if (targetLib.user_id !== req.authUser!.id) {
+        res.status(403).json({
+          success: false,
+          error: 'Você só pode copiar móveis para bibliotecas da sua própria conta.',
+        });
+        return;
+      }
+
+      const existingRows = db
+        .prepare('SELECT product_id FROM library_products WHERE library_id = ?')
+        .all(targetId) as Array<{ product_id: string }>;
+      const existingSet = new Set(existingRows.map((r) => r.product_id));
+
+      const maxPosRow = db
+        .prepare('SELECT COALESCE(MAX(position), -1) as maxPos FROM library_products WHERE library_id = ?')
+        .get(targetId) as { maxPos: number };
+      let nextPos = maxPosRow.maxPos + 1;
+
+      let addedCount = 0;
+      let skippedCount = 0;
+
+      const insertItem = db.prepare(
+        `INSERT INTO library_products (id, library_id, product_id, position, added_at)
+         VALUES (?, ?, ?, ?, ?)`
+      );
+
+      db.exec('BEGIN');
+      try {
+        for (const pid of sourceProductIds) {
+          if (existingSet.has(pid)) {
+            skippedCount += 1;
+            continue;
+          }
+          insertItem.run(`lp-${crypto.randomUUID().slice(0, 10)}`, targetId, pid, nextPos++, now);
+          existingSet.add(pid);
+          addedCount += 1;
+        }
+        if (addedCount > 0) {
+          db.prepare('UPDATE libraries SET updated_at = ? WHERE id = ?').run(now, targetId);
+        }
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+
+      const updatedTarget = db.prepare('SELECT * FROM libraries WHERE id = ?').get(targetId) as unknown as DbLibraryRow;
+      res.json({
+        success: true,
+        mode: 'existing',
+        addedCount,
+        skippedCount,
+        library: hydrateLibrary(db, updatedTarget, true, true),
+      });
+      return;
+    }
+
+    // Default mode: create a new personal library cloned from the source library
+    const nextName =
+      typeof body.name === 'string' && body.name.trim() ? body.name.trim() : sourceLib.name;
+    const nextDesc =
+      typeof body.description === 'string' ? body.description.trim() : sourceLib.description;
+    const nextVisibility: DbLibraryVisibility = body.visibility === 'public' ? 'public' : 'private';
+    const newId = `lib-${crypto.randomUUID().slice(0, 10)}`;
+
+    const insertItem = db.prepare(
+      `INSERT INTO library_products (id, library_id, product_id, position, added_at)
+       VALUES (?, ?, ?, ?, ?)`
+    );
+
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        `INSERT INTO libraries (id, user_id, name, description, cover_image, owner_photo_url, owner_photo_position, visibility, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        newId,
+        req.authUser!.id,
+        nextName,
+        nextDesc,
+        sourceLib.cover_image || '',
+        null,
+        null,
+        nextVisibility,
+        now,
+        now
+      );
+
+      sourceProductIds.forEach((pid, idx) => {
+        insertItem.run(`lp-${crypto.randomUUID().slice(0, 10)}`, newId, pid, idx, now);
+      });
+
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+
+    const createdLib = db.prepare('SELECT * FROM libraries WHERE id = ?').get(newId) as unknown as DbLibraryRow;
+    res.status(201).json({
+      success: true,
+      mode: 'new',
+      addedCount: sourceProductIds.length,
+      skippedCount: 0,
+      library: hydrateLibrary(db, createdLib, true, true),
     });
   });
 }

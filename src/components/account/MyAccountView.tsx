@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { uploadImageAsset } from '../../lib/storageService.ts';
-import { Library, LibraryVisibility, ProfessionalType } from '../../types/index.ts';
+import { AvatarPosition, Library, LibraryVisibility, ProfessionalType } from '../../types/index.ts';
 import {
   BookOpen,
   Briefcase,
@@ -19,13 +19,10 @@ import {
   User,
   X,
 } from 'lucide-react';
-
-const CURATED_COVERS = [
-  '/src/assets/images/oro_hero_living_1794251818175.jpg',
-  '/src/assets/images/oro_sofa_verona_1794251819128.jpg',
-  '/src/assets/images/oro_mesa_carrara_1794251822905.jpg',
-  '/src/assets/images/oro_outdoor_toscana_1794251826441.jpg',
-];
+import { LibraryCover } from '../libraries/LibraryCover.tsx';
+import { DEFAULT_AVATAR_POSITION, OwnerAvatar } from '../common/OwnerAvatar.tsx';
+import { AvatarPositionEditor } from '../common/AvatarPositionEditor.tsx';
+import { PaginationBar } from '../common/PaginationBar.tsx';
 
 export const MyAccountView: React.FC = () => {
   const {
@@ -54,6 +51,9 @@ export const MyAccountView: React.FC = () => {
   const [city, setCity] = useState(currentUser?.city || '');
   const [stateUf, setStateUf] = useState(currentUser?.state || '');
   const [avatarUrl, setAvatarUrl] = useState(currentUser?.avatarUrl || '');
+  const [avatarPosition, setAvatarPosition] = useState<AvatarPosition>(
+    currentUser?.avatarPosition || DEFAULT_AVATAR_POSITION
+  );
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
 
@@ -62,18 +62,31 @@ export const MyAccountView: React.FC = () => {
   const [editingLibrary, setEditingLibrary] = useState<Library | null>(null);
   const [libName, setLibName] = useState('');
   const [libDesc, setLibDesc] = useState('');
-  const [libCover, setLibCover] = useState(CURATED_COVERS[0]);
+  const [libCover, setLibCover] = useState('');
+  const [libOwnerPhoto, setLibOwnerPhoto] = useState('');
+  const [libOwnerPhotoPos, setLibOwnerPhotoPos] = useState<AvatarPosition>(DEFAULT_AVATAR_POSITION);
+  const [applyOwnerPhotoToProfile, setApplyOwnerPhotoToProfile] = useState(true);
   const [libVisibility, setLibVisibility] = useState<LibraryVisibility>('private');
   const [isSavingLib, setIsSavingLib] = useState(false);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [isUploadingOwnerPhoto, setIsUploadingOwnerPhoto] = useState(false);
   const libBackdropDownRef = useRef(false);
 
   // Delete confirmation state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [myLibPage, setMyLibPage] = useState(1);
+  const myLibPageSize = 12;
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
+
+  useEffect(() => {
+    const maxPage = Math.max(1, Math.ceil(myLibraries.length / myLibPageSize));
+    if (myLibPage > maxPage) {
+      setMyLibPage(maxPage);
+    }
+  }, [myLibraries.length, myLibPage, myLibPageSize]);
 
   useEffect(() => {
     if (currentUser) {
@@ -87,6 +100,7 @@ export const MyAccountView: React.FC = () => {
       setCity(currentUser.city || '');
       setStateUf(currentUser.state || '');
       setAvatarUrl(currentUser.avatarUrl || '');
+      setAvatarPosition(currentUser.avatarPosition || DEFAULT_AVATAR_POSITION);
     }
   }, [currentUser]);
 
@@ -115,6 +129,10 @@ export const MyAccountView: React.FC = () => {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingAvatar) {
+      showToast('Aguarde o envio da foto terminar antes de salvar.');
+      return;
+    }
     setIsSavingProfile(true);
     try {
       await updateCurrentUser({
@@ -126,25 +144,24 @@ export const MyAccountView: React.FC = () => {
         city: city.trim(),
         state: stateUf.trim(),
         avatarUrl: avatarUrl.trim(),
+        avatarPosition: avatarUrl.trim() ? avatarPosition : undefined,
       });
     } finally {
       setIsSavingProfile(false);
     }
   };
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleAvatarFileUpload = async (file: File) => {
     setIsUploadingAvatar(true);
     try {
       const res = await uploadImageAsset(file);
       setAvatarUrl(res.url);
-      showToast('Foto de perfil carregada. Clique em "Salvar Dados" para confirmar.');
+      setAvatarPosition(DEFAULT_AVATAR_POSITION);
+      showToast('Foto carregada! Arraste na bolinha para ajustar o rosto e clique em "Salvar Dados".');
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Erro ao enviar foto.');
     } finally {
       setIsUploadingAvatar(false);
-      e.target.value = '';
     }
   };
 
@@ -152,7 +169,10 @@ export const MyAccountView: React.FC = () => {
     setEditingLibrary(null);
     setLibName('');
     setLibDesc('');
-    setLibCover(CURATED_COVERS[0]);
+    setLibCover('');
+    setLibOwnerPhoto(currentUser.avatarUrl || '');
+    setLibOwnerPhotoPos(currentUser.avatarPosition || DEFAULT_AVATAR_POSITION);
+    setApplyOwnerPhotoToProfile(true);
     setLibVisibility('private');
     setLibModalOpen(true);
   };
@@ -161,7 +181,10 @@ export const MyAccountView: React.FC = () => {
     setEditingLibrary(lib);
     setLibName(lib.name);
     setLibDesc(lib.description);
-    setLibCover(lib.coverImage);
+    setLibCover(lib.coverImage || '');
+    setLibOwnerPhoto(lib.owner?.photoUrl || '');
+    setLibOwnerPhotoPos(lib.owner?.photoPosition || DEFAULT_AVATAR_POSITION);
+    setApplyOwnerPhotoToProfile(!currentUser.avatarUrl);
     setLibVisibility(lib.visibility);
     setLibModalOpen(true);
   };
@@ -169,13 +192,24 @@ export const MyAccountView: React.FC = () => {
   const handleSaveLibrary = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!libName.trim()) return;
+    if (isUploadingCover || isUploadingOwnerPhoto) {
+      showToast('Aguarde o envio da imagem terminar antes de salvar.');
+      return;
+    }
     setIsSavingLib(true);
     try {
+      const trimmedOwnerPhoto = libOwnerPhoto.trim();
+      const ownerPayload = {
+        ownerPhotoUrl: trimmedOwnerPhoto ? trimmedOwnerPhoto : currentUser.avatarUrl ? '' : null,
+        ownerPhotoPosition: trimmedOwnerPhoto ? libOwnerPhotoPos : null,
+        applyPhotoToProfile: Boolean(trimmedOwnerPhoto && applyOwnerPhotoToProfile),
+      };
       if (editingLibrary) {
         await updateLibrary(editingLibrary.id, {
           name: libName.trim(),
           description: libDesc.trim(),
           coverImage: libCover.trim(),
+          ...ownerPayload,
           visibility: libVisibility,
         });
       } else {
@@ -183,6 +217,7 @@ export const MyAccountView: React.FC = () => {
           name: libName.trim(),
           description: libDesc.trim(),
           coverImage: libCover.trim(),
+          ...ownerPayload,
           visibility: libVisibility,
         });
       }
@@ -208,13 +243,19 @@ export const MyAccountView: React.FC = () => {
     }
   };
 
-  const getInitials = (fullName: string) =>
-    fullName
-      .split(' ')
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((p) => p[0]?.toUpperCase() || '')
-      .join('');
+  const handleLibOwnerPhotoUpload = async (file: File) => {
+    setIsUploadingOwnerPhoto(true);
+    try {
+      const res = await uploadImageAsset(file);
+      setLibOwnerPhoto(res.url);
+      setLibOwnerPhotoPos(DEFAULT_AVATAR_POSITION);
+      showToast('Foto enviada! Arraste na bolinha para enquadrar o rosto.');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao enviar foto.');
+    } finally {
+      setIsUploadingOwnerPhoto(false);
+    }
+  };
 
   const profLabel = professionalType === 'seller' ? 'Vendedor' : 'Arquiteto';
 
@@ -224,20 +265,12 @@ export const MyAccountView: React.FC = () => {
         {/* Top Account Header */}
         <div className="bg-white rounded border border-[#D9D1C5]/60 p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-xs">
           <div className="flex items-center gap-5">
-            <div className="w-16 h-16 rounded-full bg-[#EFECE6] border border-[#D9D1C5] overflow-hidden flex items-center justify-center shrink-0">
-              {currentUser.avatarUrl ? (
-                <img
-                  src={currentUser.avatarUrl}
-                  alt={currentUser.name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span className="font-serif text-xl text-[#242424] font-semibold">
-                  {getInitials(currentUser.name)}
-                </span>
-              )}
-            </div>
+            <OwnerAvatar
+              name={currentUser.name}
+              photoUrl={currentUser.avatarUrl}
+              photoPosition={currentUser.avatarPosition}
+              size="lg"
+            />
 
             <div className="space-y-1">
               <div className="text-xs uppercase tracking-[0.22em] text-[#8C734B] font-semibold">
@@ -354,137 +387,157 @@ export const MyAccountView: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {myLibraries.map((lib) => (
-                  <div
-                    key={lib.id}
-                    className="bg-white rounded border border-[#D9D1C5]/60 overflow-hidden flex flex-col justify-between shadow-xs"
-                  >
-                    <div>
-                      <div
-                        onClick={() => navigateToLibrary(lib.id, false)}
-                        className="relative aspect-[16/10] bg-[#EFECE6] overflow-hidden cursor-pointer group"
-                      >
-                        <img
-                          src={lib.coverImage}
-                          alt={lib.name}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        />
-                        <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-xs text-xs uppercase tracking-wider font-medium text-[#242424] flex items-center gap-1 shadow-xs">
-                          {lib.visibility === 'public' ? (
-                            <>
-                              <Globe className="w-3.5 h-3.5 text-[#8C734B]" />
-                              <span>Pública</span>
-                            </>
-                          ) : (
-                            <>
-                              <Lock className="w-3.5 h-3.5 text-[#242424]" />
-                              <span>Privada</span>
-                            </>
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {myLibraries
+                    .slice((myLibPage - 1) * myLibPageSize, myLibPage * myLibPageSize)
+                    .map((lib) => (
+                    <div
+                      key={lib.id}
+                      className="bg-white rounded border border-[#D9D1C5]/60 overflow-hidden flex flex-col justify-between shadow-xs"
+                    >
+                      <div>
+                        <div
+                          onClick={() => navigateToLibrary(lib.id, false)}
+                          className="relative aspect-[16/10] bg-[#EFECE6] overflow-hidden cursor-pointer group"
+                        >
+                          <LibraryCover
+                            coverImage={lib.coverImage}
+                            previewImages={lib.previewImages}
+                            ownerName={lib.owner?.name || currentUser.name}
+                            alt={lib.name}
+                            hoverZoom
+                          />
+                          <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-xs text-xs uppercase tracking-wider font-medium text-[#242424] flex items-center gap-1 shadow-xs">
+                            {lib.visibility === 'public' ? (
+                              <>
+                                <Globe className="w-3.5 h-3.5 text-[#8C734B]" />
+                                <span>Pública</span>
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="w-3.5 h-3.5 text-[#242424]" />
+                                <span>Privada</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="p-5 space-y-2">
+                          <div className="flex items-center justify-between text-xs text-[#5A5752]">
+                            <span>
+                              {lib.productCount} {lib.productCount === 1 ? 'móvel' : 'móveis'}
+                            </span>
+                            <span>{new Date(lib.updatedAt).toLocaleDateString('pt-BR')}</span>
+                          </div>
+                          <h3
+                            onClick={() => navigateToLibrary(lib.id, false)}
+                            className="font-serif text-xl text-[#242424] hover:text-[#8C734B] transition-colors cursor-pointer"
+                          >
+                            {lib.name}
+                          </h3>
+                          {lib.description && (
+                            <p className="text-sm text-[#5A5752] line-clamp-2">
+                              {lib.description}
+                            </p>
                           )}
                         </div>
                       </div>
 
-                      <div className="p-5 space-y-2">
-                        <div className="flex items-center justify-between text-xs text-[#5A5752]">
-                          <span>
-                            {lib.productCount} {lib.productCount === 1 ? 'móvel' : 'móveis'}
-                          </span>
-                          <span>{new Date(lib.updatedAt).toLocaleDateString('pt-BR')}</span>
+                      <div className="p-4 pt-3 border-t border-[#F7F6F2] space-y-2.5 text-xs">
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => navigateToLibrary(lib.id, false)}
+                            className="px-3 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded font-medium text-center transition-colors cursor-pointer"
+                          >
+                            Gerenciar Móveis
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditLibraryModal(lib)}
+                            className="px-3 py-2.5 border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Editar</span>
+                          </button>
                         </div>
-                        <h3
-                          onClick={() => navigateToLibrary(lib.id, false)}
-                          className="font-serif text-xl text-[#242424] hover:text-[#8C734B] transition-colors cursor-pointer"
-                        >
-                          {lib.name}
-                        </h3>
-                        {lib.description && (
-                          <p className="text-sm text-[#5A5752] line-clamp-2">
-                            {lib.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
 
-                    <div className="p-4 pt-3 border-t border-[#F7F6F2] space-y-2.5 text-xs">
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => navigateToLibrary(lib.id, false)}
-                          className="px-3 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded font-medium text-center transition-colors cursor-pointer"
-                        >
-                          Gerenciar Móveis
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditLibraryModal(lib)}
-                          className="px-3 py-2.5 border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Editar</span>
-                        </button>
-                      </div>
+                        <div className="flex items-center justify-between pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateLibrary(lib.id, {
+                                visibility: lib.visibility === 'public' ? 'private' : 'public',
+                              })
+                            }
+                            className="text-xs text-[#5A5752] hover:text-[#242424] underline cursor-pointer"
+                          >
+                            {lib.visibility === 'public' ? 'Mudar para Privada' : 'Tornar Pública'}
+                          </button>
 
-                      <div className="flex items-center justify-between pt-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateLibrary(lib.id, {
-                              visibility: lib.visibility === 'public' ? 'private' : 'public',
-                            })
-                          }
-                          className="text-xs text-[#5A5752] hover:text-[#242424] underline cursor-pointer"
-                        >
-                          {lib.visibility === 'public' ? 'Mudar para Privada' : 'Tornar Pública'}
-                        </button>
-
-                        <div className="flex items-center gap-3">
-                          {lib.visibility === 'public' && (
-                            <button
-                              type="button"
-                              onClick={() => navigateToLibrary(lib.id, true)}
-                              className="text-xs text-[#8C734B] hover:underline flex items-center gap-1 cursor-pointer"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>Ver como visitante</span>
-                            </button>
-                          )}
-                          {confirmDeleteId === lib.id ? (
-                            <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-3">
+                            {lib.visibility === 'public' && (
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  await deleteLibrary(lib.id);
-                                  setConfirmDeleteId(null);
-                                }}
-                                className="text-xs text-red-700 font-semibold underline cursor-pointer"
+                                onClick={() => navigateToLibrary(lib.id, true)}
+                                className="text-xs text-[#8C734B] hover:underline flex items-center gap-1 cursor-pointer"
                               >
-                                Confirmar
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Ver como visitante</span>
                               </button>
+                            )}
+                            {confirmDeleteId === lib.id ? (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await deleteLibrary(lib.id);
+                                    setConfirmDeleteId(null);
+                                  }}
+                                  className="text-xs text-red-700 font-semibold underline cursor-pointer"
+                                >
+                                  Confirmar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="text-xs text-[#5A5752] cursor-pointer"
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="text-xs text-[#5A5752] cursor-pointer"
+                                onClick={() => setConfirmDeleteId(lib.id)}
+                                className="text-xs text-red-600 hover:underline flex items-center gap-1 cursor-pointer"
                               >
-                                Cancelar
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Excluir</span>
                               </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(lib.id)}
-                              className="text-xs text-red-600 hover:underline flex items-center gap-1 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Excluir</span>
-                            </button>
-                          )}
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
+
+                {myLibraries.length > myLibPageSize && (
+                  <PaginationBar
+                    page={myLibPage}
+                    totalPages={Math.max(1, Math.ceil(myLibraries.length / myLibPageSize))}
+                    totalItems={myLibraries.length}
+                    pageSize={myLibPageSize}
+                    itemLabelSingular="biblioteca"
+                    itemLabelPlural="bibliotecas"
+                    onPageChange={(nextPage) => {
+                      setMyLibPage(nextPage);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -645,43 +698,26 @@ export const MyAccountView: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
-                  Foto de Perfil
-                </label>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="text"
-                    value={avatarUrl}
-                    onChange={(e) => setAvatarUrl(e.target.value)}
-                    placeholder="URL da foto ou envie uma imagem"
-                    className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
-                  />
-                  <label className="px-3.5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors text-xs uppercase tracking-wider font-medium">
-                    {isUploadingAvatar ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Upload className="w-4 h-4" />
-                    )}
-                    <span>Enviar Foto</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleAvatarUpload}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
+              <AvatarPositionEditor
+                label="Foto de Perfil (exibida na bolinha)"
+                ownerName={name || currentUser.name}
+                photoUrl={avatarUrl}
+                position={avatarPosition}
+                onPhotoUrlChange={setAvatarUrl}
+                onPositionChange={setAvatarPosition}
+                onUploadFile={handleAvatarFileUpload}
+                isUploading={isUploadingAvatar}
+                helperText="Envie sua foto e arraste na bolinha para posicionar o rosto certinho."
+              />
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#F7F6F2]">
                 <button
                   type="submit"
-                  disabled={isSavingProfile}
-                  className="px-6 py-3 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-2 transition-colors cursor-pointer"
+                  disabled={isSavingProfile || isUploadingAvatar}
+                  className="px-6 py-3 bg-[#242424] hover:bg-[#A58A60] disabled:opacity-60 text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-2 transition-colors cursor-pointer"
                 >
-                  {isSavingProfile && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>Salvar Dados Cadastrais</span>
+                  {(isSavingProfile || isUploadingAvatar) && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{isUploadingAvatar ? 'Enviando Foto...' : 'Salvar Dados Cadastrais'}</span>
                 </button>
               </div>
             </form>
@@ -765,15 +801,27 @@ export const MyAccountView: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                <label className="block uppercase text-xs tracking-wider text-[#5A5752] font-medium">
-                  Imagem de Capa
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block uppercase text-xs tracking-wider text-[#5A5752] font-medium">
+                    Imagem de Capa (opcional)
+                  </label>
+                  {libCover.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setLibCover('')}
+                      className="text-xs text-red-700 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remover capa</span>
+                    </button>
+                  )}
+                </div>
                 <div className="aspect-[16/9] rounded overflow-hidden bg-[#EFECE6] border border-[#D9D1C5]">
-                  <img
-                    src={libCover}
-                    alt="Prévia da capa"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                  <LibraryCover
+                    coverImage={libCover}
+                    previewImages={editingLibrary?.previewImages}
+                    ownerName={currentUser.name}
+                    alt={libName || 'Prévia da capa'}
                   />
                 </div>
                 <div className="flex items-center gap-2">
@@ -781,7 +829,7 @@ export const MyAccountView: React.FC = () => {
                     type="text"
                     value={libCover}
                     onChange={(e) => setLibCover(e.target.value)}
-                    placeholder="URL da imagem de capa"
+                    placeholder="Cole uma URL ou envie uma foto (opcional)"
                     className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                   />
                   <label className="px-3 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors text-xs uppercase tracking-wider font-medium">
@@ -790,29 +838,45 @@ export const MyAccountView: React.FC = () => {
                     ) : (
                       <Upload className="w-4 h-4" />
                     )}
-                    <span>Enviar Foto</span>
+                    <span>{isUploadingCover ? 'Enviando...' : 'Enviar Foto'}</span>
                     <input
                       type="file"
                       accept="image/*"
+                      disabled={isUploadingCover}
                       onChange={handleCoverUpload}
                       className="hidden"
                     />
                   </label>
                 </div>
-                <div className="grid grid-cols-4 gap-2 pt-1">
-                  {CURATED_COVERS.map((imgUrl, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setLibCover(imgUrl)}
-                      className={`aspect-[16/10] rounded overflow-hidden border-2 cursor-pointer ${
-                        libCover === imgUrl ? 'border-[#A58A60]' : 'border-transparent opacity-70 hover:opacity-100'
-                      }`}
-                    >
-                      <img src={imgUrl} alt="" className="w-full h-full object-cover" />
-                    </button>
-                  ))}
-                </div>
+                <p className="text-xs text-[#5A5752] leading-relaxed">
+                  Se deixar sem capa, a biblioteca exibirá automaticamente as fotos dos móveis adicionados — ou suas iniciais enquanto estiver vazia.
+                </p>
+              </div>
+
+              {/* Optional Architect / Seller Avatar with Drag & Zoom Positioning */}
+              <div className="space-y-2 pt-1">
+                <AvatarPositionEditor
+                  label="Foto do Arquiteto / Vendedor na Bolinha (opcional)"
+                  ownerName={currentUser.name}
+                  photoUrl={libOwnerPhoto}
+                  position={libOwnerPhotoPos}
+                  onPhotoUrlChange={setLibOwnerPhoto}
+                  onPositionChange={setLibOwnerPhotoPos}
+                  onUploadFile={handleLibOwnerPhotoUpload}
+                  isUploading={isUploadingOwnerPhoto}
+                  helperText="Opcional: adicione a foto do arquiteto ou vendedor para exibir na bolinha ao lado do nome."
+                />
+                {libOwnerPhoto.trim() && (
+                  <label className="flex items-center gap-2 text-xs text-[#5A5752] cursor-pointer select-none pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={applyOwnerPhotoToProfile}
+                      onChange={(e) => setApplyOwnerPhotoToProfile(e.target.checked)}
+                      className="accent-[#8C734B] rounded cursor-pointer"
+                    />
+                    <span>Usar esta foto também como minha foto de perfil</span>
+                  </label>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -864,11 +928,19 @@ export const MyAccountView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingLib}
-                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+                  disabled={isSavingLib || isUploadingCover || isUploadingOwnerPhoto}
+                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] disabled:opacity-60 text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  {isSavingLib && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{editingLibrary ? 'Salvar Alterações' : 'Criar Biblioteca'}</span>
+                  {(isSavingLib || isUploadingCover || isUploadingOwnerPhoto) && (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  )}
+                  <span>
+                    {isUploadingCover || isUploadingOwnerPhoto
+                      ? 'Enviando Imagem...'
+                      : editingLibrary
+                        ? 'Salvar Alterações'
+                        : 'Criar Biblioteca'}
+                  </span>
                 </button>
               </div>
             </form>

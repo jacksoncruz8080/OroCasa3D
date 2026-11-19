@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { 
   ArrowLeft, 
@@ -8,16 +8,22 @@ import {
   FolderPlus, 
   FilePlus, 
   Check, 
-  Share2, 
   Layers, 
   Ruler, 
   Sparkles,
-  Info,
   Camera,
   Box,
-  BookOpen
+  BookOpen,
+  Maximize2,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  ChevronLeft,
+  ChevronRight,
+  X
 } from 'lucide-react';
 import { formatBRL, formatDimensions } from '../../utils/calculations.ts';
+import { getThumbnailUrl } from '../../lib/imageUtils.ts';
 import { FurnitureViewer3D } from '../3d/FurnitureViewer3D.tsx';
 import { downloadProductSkpFile } from '../3d/modelStore.ts';
 
@@ -45,17 +51,80 @@ export const ProductDetailView: React.FC = () => {
   const category = categories.find((c) => c.id === product?.category);
   const manufacturer = manufacturers.find((m) => m.id === product?.manufacturerId);
 
-  // Gallery & 3D state
+  // Gallery, Lightbox & 3D state
   const has3DModel = product?.model_3d_status === 'ready' || Boolean(product?.model_3d_url);
   const [viewMode, setViewMode] = useState<'photos' | '3d'>('photos');
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [selectedFinish, setSelectedFinish] = useState(product?.finishes[0] || '');
 
+  // Fullscreen image lightbox & zoom state
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxZoom, setLightboxZoom] = useState(1);
+  const [lightboxPan, setLightboxPan] = useState({ x: 0, y: 0 });
+  const [isDraggingPan, setIsDraggingPan] = useState(false);
+  const panStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const didPanDragRef = useRef(false);
+
+  const resetLightboxTransform = () => {
+    setLightboxZoom(1);
+    setLightboxPan({ x: 0, y: 0 });
+  };
+
+  const openLightbox = () => {
+    resetLightboxTransform();
+    setLightboxOpen(true);
+  };
+
+  const closeLightbox = () => {
+    setLightboxOpen(false);
+    resetLightboxTransform();
+  };
+
+  const changeLightboxZoom = (delta: number) => {
+    setLightboxZoom((prev) => {
+      const next = Math.min(3, Math.max(1, Number((prev + delta).toFixed(2))));
+      if (next <= 1) {
+        setLightboxPan({ x: 0, y: 0 });
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
     setSelectedFinish(product?.finishes[0] || '');
     setActiveImageIndex(0);
     setViewMode('photos');
+    setLightboxOpen(false);
+    resetLightboxTransform();
   }, [product?.id]);
+
+  useEffect(() => {
+    if (!lightboxOpen || !product) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeLightbox();
+      } else if (e.key === 'ArrowRight' && product.images.length > 1) {
+        setActiveImageIndex((prev) => (prev + 1) % product.images.length);
+        resetLightboxTransform();
+      } else if (e.key === 'ArrowLeft' && product.images.length > 1) {
+        setActiveImageIndex((prev) => (prev - 1 + product.images.length) % product.images.length);
+        resetLightboxTransform();
+      } else if (e.key === '+' || e.key === '=') {
+        changeLightboxZoom(0.5);
+      } else if (e.key === '-') {
+        changeLightboxZoom(-0.5);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [lightboxOpen, product?.id, product?.images.length]);
 
   // Modal states
   const [projectModalOpen, setProjectModalOpen] = useState(false);
@@ -222,30 +291,42 @@ export const ProductDetailView: React.FC = () => {
             ) : (
               <>
                 {/* Main Featured Photo */}
-                <div className="relative aspect-[4/3] bg-white rounded border border-[#D9D1C5]/60 overflow-hidden shadow-xs">
+                <div className="relative aspect-[4/3] bg-white rounded border border-[#D9D1C5]/60 overflow-hidden shadow-xs group">
                   <img
                     src={product.images[activeImageIndex] || product.images[0]}
                     alt={product.name}
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover object-center"
+                    onClick={openLightbox}
+                    className="w-full h-full object-cover object-center cursor-zoom-in transition-transform duration-500 group-hover:scale-[1.015]"
                   />
-                  <div className="absolute top-4 left-4">
+                  <div className="absolute top-4 left-4 pointer-events-none">
                     <span className="text-xs tracking-widest uppercase bg-white/95 text-[#242424] px-3 py-1 rounded-xs shadow-xs font-medium">
                       {product.code}
                     </span>
                   </div>
 
-                  {has3DModel && (
-                    <div className="absolute bottom-4 right-4">
+                  <div className="absolute bottom-4 right-4 flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={openLightbox}
+                      className="px-3 py-1.5 bg-white/95 hover:bg-[#242424] text-[#242424] hover:text-white border border-[#D9D1C5]/80 hover:border-[#242424] text-xs rounded shadow-md backdrop-blur-xs flex items-center gap-1.5 transition-colors cursor-pointer font-medium"
+                      title="Ampliar imagem em tela cheia"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      <span>Ampliar Imagem</span>
+                    </button>
+
+                    {has3DModel && (
                       <button
+                        type="button"
                         onClick={() => setViewMode('3d')}
-                        className="px-3 py-1.5 bg-[#242424]/90 hover:bg-[#A58A60] text-white text-xs rounded shadow-md backdrop-blur-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="px-3 py-1.5 bg-[#242424]/90 hover:bg-[#A58A60] text-white text-xs rounded shadow-md backdrop-blur-xs flex items-center gap-1.5 transition-colors cursor-pointer font-medium"
                       >
                         <Box className="w-3.5 h-3.5" />
                         <span>Explorar em 3D 360°</span>
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
 
                 {/* Thumbnail Grid */}
@@ -260,9 +341,11 @@ export const ProductDetailView: React.FC = () => {
                         }`}
                       >
                         <img
-                          src={img}
+                          src={getThumbnailUrl(img, 'card')}
                           alt={`${product.name} miniatura ${idx + 1}`}
                           referrerPolicy="no-referrer"
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover"
                         />
                       </button>
@@ -456,13 +539,29 @@ export const ProductDetailView: React.FC = () => {
                     Solicitar Informações e Orçamento
                   </button>
 
-                  <button
-                    onClick={() => openAddToLibraryModal(product.id)}
-                    className="w-full py-3 border border-[#D9D1C5] hover:border-[#A58A60] text-[#242424] text-xs sm:text-sm uppercase tracking-wider font-medium rounded flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <BookOpen className="w-4 h-4 text-[#A58A60]" />
-                    <span>Salvar na Minha Biblioteca</span>
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      onClick={() => openAddToLibraryModal(product.id)}
+                      className="w-full py-3 border border-[#D9D1C5] hover:border-[#A58A60] text-[#242424] text-xs sm:text-[13px] uppercase tracking-wider font-medium rounded flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <BookOpen className="w-4 h-4 text-[#A58A60]" />
+                      <span>Salvar em Biblioteca</span>
+                    </button>
+
+                    <button
+                      onClick={() => toggleComparator(product.id)}
+                      className={`w-full py-3 border rounded text-xs sm:text-[13px] uppercase tracking-wider font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                        inCompare
+                          ? 'border-[#A58A60] bg-[#A58A60] text-white hover:bg-[#242424] hover:border-[#242424]'
+                          : 'border-[#D9D1C5] text-[#242424] hover:border-[#A58A60]'
+                      }`}
+                      title={inCompare ? 'Já faz parte da comparação · Clique para remover' : 'Selecionar para comparar'}
+                    >
+                      <Scale className="w-4 h-4" />
+                      <span>{inCompare ? 'Na Comparação' : 'Comparar'}</span>
+                      {inCompare && <Check className="w-4 h-4" />}
+                    </button>
+                  </div>
 
                   <div className="pt-1 text-center">
                     <button
@@ -516,9 +615,11 @@ export const ProductDetailView: React.FC = () => {
                 >
                   <div className="aspect-[4/3] bg-[#EFECE6] overflow-hidden">
                     <img
-                      src={relProduct.images[0]}
+                      src={getThumbnailUrl(relProduct.images[0], 'card')}
                       alt={relProduct.name}
                       referrerPolicy="no-referrer"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                   </div>
@@ -717,6 +818,218 @@ export const ProductDetailView: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Image Lightbox Modal */}
+      {lightboxOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Visualização ampliada de ${product.name}`}
+          className="fixed inset-0 z-[70] bg-black/92 backdrop-blur-sm flex flex-col select-none"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !didPanDragRef.current) {
+              closeLightbox();
+            }
+          }}
+        >
+          {/* Lightbox Top Bar */}
+          <div className="flex items-center justify-between gap-4 px-4 sm:px-6 py-3.5 bg-black/50 border-b border-white/10 text-white shrink-0">
+            <div className="min-w-0 flex items-center gap-3">
+              <span className="hidden sm:inline-block text-[11px] font-mono tracking-widest uppercase px-2.5 py-0.5 rounded bg-white/10 text-[#D9D1C5]">
+                {product.code}
+              </span>
+              <div className="truncate">
+                <h3 className="font-serif text-base sm:text-lg text-white truncate leading-tight">
+                  {product.name}
+                </h3>
+              </div>
+              {product.images.length > 1 && (
+                <span className="text-xs text-white/60 font-mono shrink-0">
+                  {activeImageIndex + 1} / {product.images.length}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="flex items-center bg-white/10 rounded border border-white/15 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => changeLightboxZoom(-0.5)}
+                  disabled={lightboxZoom <= 1}
+                  className="p-1.5 text-white hover:bg-white/15 rounded disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  title="Diminuir zoom (-)"
+                >
+                  <ZoomOut className="w-4 h-4" />
+                </button>
+                <span className="px-2 text-xs font-mono tabular-nums text-white/90 min-w-[48px] text-center">
+                  {Math.round(lightboxZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => changeLightboxZoom(0.5)}
+                  disabled={lightboxZoom >= 3}
+                  className="p-1.5 text-white hover:bg-white/15 rounded disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  title="Aumentar zoom (+)"
+                >
+                  <ZoomIn className="w-4 h-4" />
+                </button>
+                {lightboxZoom > 1 && (
+                  <button
+                    type="button"
+                    onClick={resetLightboxTransform}
+                    className="p-1.5 text-[#D9D1C5] hover:text-white hover:bg-white/15 rounded transition-colors cursor-pointer border-l border-white/15 ml-0.5 pl-2"
+                    title="Restaurar tamanho original"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={closeLightbox}
+                className="p-2 bg-white/10 hover:bg-[#A58A60] text-white rounded border border-white/15 transition-colors cursor-pointer"
+                title="Fechar (Esc)"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Main Zoomable Image Viewport */}
+          <div
+            className="relative flex-1 overflow-hidden flex items-center justify-center p-4 sm:p-8"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !didPanDragRef.current) {
+                closeLightbox();
+              }
+            }}
+            onWheel={(e) => {
+              e.preventDefault();
+              changeLightboxZoom(e.deltaY < 0 ? 0.25 : -0.25);
+            }}
+            onPointerMove={(e) => {
+              if (!panStartRef.current) return;
+              const dx = e.clientX - panStartRef.current.x;
+              const dy = e.clientY - panStartRef.current.y;
+              if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+                didPanDragRef.current = true;
+              }
+              setLightboxPan({
+                x: panStartRef.current.panX + dx,
+                y: panStartRef.current.panY + dy,
+              });
+            }}
+            onPointerUp={() => {
+              panStartRef.current = null;
+              setIsDraggingPan(false);
+              window.setTimeout(() => {
+                didPanDragRef.current = false;
+              }, 0);
+            }}
+            onPointerCancel={() => {
+              panStartRef.current = null;
+              setIsDraggingPan(false);
+            }}
+          >
+            {/* Previous / Next Navigation Arrows */}
+            {product.images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveImageIndex((prev) => (prev - 1 + product.images.length) % product.images.length);
+                    resetLightboxTransform();
+                  }}
+                  className="absolute left-3 sm:left-6 z-10 p-2.5 sm:p-3 rounded-full bg-black/55 hover:bg-[#A58A60] text-white border border-white/15 backdrop-blur-xs transition-colors cursor-pointer"
+                  title="Imagem anterior"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveImageIndex((prev) => (prev + 1) % product.images.length);
+                    resetLightboxTransform();
+                  }}
+                  className="absolute right-3 sm:right-6 z-10 p-2.5 sm:p-3 rounded-full bg-black/55 hover:bg-[#A58A60] text-white border border-white/15 backdrop-blur-xs transition-colors cursor-pointer"
+                  title="Próxima imagem"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </>
+            )}
+
+            <img
+              src={product.images[activeImageIndex] || product.images[0]}
+              alt={product.name}
+              referrerPolicy="no-referrer"
+              draggable={false}
+              onPointerDown={(e) => {
+                if (lightboxZoom <= 1) return;
+                e.stopPropagation();
+                didPanDragRef.current = false;
+                setIsDraggingPan(true);
+                panStartRef.current = {
+                  x: e.clientX,
+                  y: e.clientY,
+                  panX: lightboxPan.x,
+                  panY: lightboxPan.y,
+                };
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                if (lightboxZoom > 1) {
+                  resetLightboxTransform();
+                } else {
+                  setLightboxZoom(2);
+                }
+              }}
+              style={{
+                transform: `translate3d(${lightboxPan.x}px, ${lightboxPan.y}px, 0) scale(${lightboxZoom})`,
+              }}
+              className={`max-w-full max-h-full object-contain rounded shadow-2xl ${
+                isDraggingPan ? 'transition-none cursor-grabbing' : 'transition-transform duration-200'
+              } ${lightboxZoom > 1 ? (isDraggingPan ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'}`}
+            />
+          </div>
+
+          {/* Bottom Strip: Hint + Thumbnails */}
+          <div className="px-4 sm:px-6 py-3 bg-black/50 border-t border-white/10 flex flex-col items-center gap-2.5 shrink-0">
+            {product.images.length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-0.5">
+                {product.images.map((img, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setActiveImageIndex(idx);
+                      resetLightboxTransform();
+                    }}
+                    className={`w-16 h-12 rounded overflow-hidden border-2 transition-all shrink-0 cursor-pointer ${
+                      activeImageIndex === idx
+                        ? 'border-[#A58A60] opacity-100 scale-105'
+                        : 'border-white/20 opacity-55 hover:opacity-90'
+                    }`}
+                  >
+                    <img
+                      src={getThumbnailUrl(img, 'card')}
+                      alt={`${product.name} foto ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] text-white/60 text-center">
+              Duplo clique ou use a roda do mouse para dar zoom · Arraste para mover quando ampliado · Esc para fechar
+            </p>
           </div>
         </div>
       )}

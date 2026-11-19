@@ -1,6 +1,8 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { ArrowRight, BookOpen, Globe, Lock, Sparkles } from 'lucide-react';
+import { LibraryCover } from '../libraries/LibraryCover.tsx';
+import { OwnerAvatar } from '../common/OwnerAvatar.tsx';
 
 export const LibrariesHighlightSection: React.FC = () => {
   const { publicLibraries, navigateToLibrary, setCurrentView, currentUser } = useApp();
@@ -67,11 +69,12 @@ export const LibrariesHighlightSection: React.FC = () => {
                   className="group bg-white rounded border border-[#D9D1C5]/60 hover:border-[#A58A60] overflow-hidden shadow-xs flex flex-col justify-between transition-all duration-300 cursor-pointer"
                 >
                   <div className="relative aspect-[16/10] bg-[#EFECE6] overflow-hidden">
-                    <img
-                      src={lib.coverImage}
+                    <LibraryCover
+                      coverImage={lib.coverImage}
+                      previewImages={lib.previewImages}
+                      ownerName={ownerName}
                       alt={lib.name}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      hoverZoom
                     />
                     <div className="absolute bottom-3 left-3 bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-xs text-xs uppercase tracking-wider font-medium text-[#242424] shadow-xs">
                       {lib.productCount} {lib.productCount === 1 ? 'móvel' : 'móveis'}
@@ -79,9 +82,17 @@ export const LibrariesHighlightSection: React.FC = () => {
                   </div>
 
                   <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <div className="text-xs uppercase tracking-wider text-[#8C734B] font-medium truncate">
-                        {ownerName} · {profileLabel}
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <OwnerAvatar
+                          name={ownerName}
+                          photoUrl={lib.owner?.photoUrl}
+                          photoPosition={lib.owner?.photoPosition}
+                          size="xs"
+                        />
+                        <div className="text-xs uppercase tracking-wider text-[#8C734B] font-medium truncate">
+                          {ownerName} · {profileLabel}
+                        </div>
                       </div>
                       <h3 className="font-serif text-xl text-[#242424] font-normal group-hover:text-[#8C734B] transition-colors">
                         {lib.name}

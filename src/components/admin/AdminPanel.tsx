@@ -26,7 +26,6 @@ import {
   AlertCircle,
   Box,
   Upload,
-  UploadCloud,
   FileCode,
   Sparkles,
   Download,
@@ -52,16 +51,16 @@ import {
   formatDimensions 
 } from '../../utils/calculations.ts';
 import { FurnitureViewer3D } from '../3d/FurnitureViewer3D.tsx';
-import { registerModelFile, SAMPLE_LUXURY_GLB_MODELS, downloadProductSkpFile } from '../3d/modelStore.ts';
+import { registerModelFile, downloadProductSkpFile } from '../3d/modelStore.ts';
 import { upload3DAsset, uploadImageAsset } from '../../lib/storageService.ts';
+import { getThumbnailUrl } from '../../lib/imageUtils.ts';
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
 
-type AdminTab = 'dashboard' | 'products' | 'models3d' | 'users' | 'quotes' | 'categories' | 'manufacturers' | 'settings';
+type AdminTab = 'dashboard' | 'products' | 'users' | 'quotes' | 'categories' | 'manufacturers' | 'settings';
 
 export const AdminPanel: React.FC = () => {
   const { 
     currentUser,
-    switchDemoRole,
     products, 
     addProduct, 
     updateProduct, 
@@ -97,6 +96,10 @@ export const AdminPanel: React.FC = () => {
   const [productSearch, setProductSearch] = useState('');
   const [productCategoryFilter, setProductCategoryFilter] = useState('all');
   const [productStatusFilter, setProductStatusFilter] = useState<'all' | 'published' | 'hidden' | 'inStock'>('all');
+  const [filterWith3d, setFilterWith3d] = useState(false);
+  const [filterWithout3d, setFilterWithout3d] = useState(false);
+  const [filterWithSkp, setFilterWithSkp] = useState(false);
+  const [filterWithoutSkp, setFilterWithoutSkp] = useState(false);
 
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('all');
@@ -151,28 +154,17 @@ export const AdminPanel: React.FC = () => {
   const [isUploadingProdImages, setIsUploadingProdImages] = useState(false);
   const [isUploadingProdSkp, setIsUploadingProdSkp] = useState(false);
   const [isUploadingProd3d, setIsUploadingProd3d] = useState(false);
+  const [isConvertingProdSkp, setIsConvertingProdSkp] = useState(false);
+  const [prodSkpConvertProgress, setProdSkpConvertProgress] = useState(0);
+  const [prodSkpConvertStage, setProdSkpConvertStage] = useState('');
+  const [prodSkpConvertElapsed, setProdSkpConvertElapsed] = useState(0);
+  const prodSkpConvertAbortRef = useRef<AbortController | null>(null);
   const [prodMediaError, setProdMediaError] = useState<{ images?: string; skp?: string; model3d?: string }>({});
+  const prodImagesSectionRef = useRef<HTMLDivElement | null>(null);
 
-  // 3D & SKP Management Modal & Preview States
+  // 3D Live Preview Modal State
   const [preview3dModalOpen, setPreview3dModalOpen] = useState(false);
   const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
-
-  const [upload3dModalOpen, setUpload3dModalOpen] = useState(false);
-  const [uploadTargetProduct, setUploadTargetProduct] = useState<Product | null>(null);
-  const [uploadUrlInput, setUploadUrlInput] = useState('');
-  const [uploadFormatInput, setUploadFormatInput] = useState<'glb' | 'gltf' | 'procedural'>('glb');
-  const [uploadSkpFileName, setUploadSkpFileName] = useState('');
-  const [uploadSkpFileSize, setUploadSkpFileSize] = useState('');
-  const [uploadSkpFileBlobUrl, setUploadSkpFileBlobUrl] = useState('');
-  const [isConvertingSkp, setIsConvertingSkp] = useState(false);
-  const [conversionFeedback, setConversionFeedback] = useState<{
-    title: string;
-    message: string;
-    suggestion?: string;
-    type: 'success' | 'warning' | 'error';
-  } | null>(null);
-  const [model3dSearch, setModel3dSearch] = useState('');
-  const [model3dStatusFilter, setModel3dStatusFilter] = useState<'all' | 'ready' | 'none'>('all');
 
   // Bulk Price Adjustment Modal
   const [priceModalOpen, setPriceModalOpen] = useState(false);
@@ -225,6 +217,14 @@ export const AdminPanel: React.FC = () => {
     query: productSearch,
     category: productCategoryFilter,
     status: productStatusFilter,
+  }).filter((p) => {
+    const has3D = p.model_3d_status === 'ready' || Boolean(p.model_3d_url);
+    const hasSkp = Boolean(p.sketchUpUrl || p.sketchUpFileName);
+    if (filterWith3d && !has3D) return false;
+    if (filterWithout3d && has3D) return false;
+    if (filterWithSkp && !hasSkp) return false;
+    if (filterWithoutSkp && hasSkp) return false;
+    return true;
   });
 
   const filteredUsers = filterAdminUsers(users, {
@@ -308,178 +308,10 @@ export const AdminPanel: React.FC = () => {
     setProductModalOpen(true);
   };
 
-  // 3D & SKP Management Handlers
+  // 3D Live Preview Handler
   const handleOpen3dPreview = (product: Product) => {
     setPreviewProduct(product);
     setPreview3dModalOpen(true);
-  };
-
-  const handleOpen3dUpload = (product: Product) => {
-    setUploadTargetProduct(product);
-    setUploadUrlInput(product.model_3d_url || '');
-    setUploadFormatInput(product.model_3d_format || 'glb');
-    setUploadSkpFileName(product.sketchUpFileName || `${product.name.replace(/\s+/g, '_')}.skp`);
-    setUploadSkpFileSize(product.sketchUpFileSize || '12.4 MB');
-    setUploadSkpFileBlobUrl(product.sketchUpUrl || '');
-    setUpload3dModalOpen(true);
-  };
-
-  const handleSave3dModel = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!uploadTargetProduct) return;
-    updateProduct(uploadTargetProduct.id, {
-      model_3d_url: uploadUrlInput || undefined,
-      model_3d_format: uploadFormatInput,
-      model_3d_status: uploadUrlInput ? 'ready' : 'none',
-      sketchUpFileName: uploadSkpFileName || uploadTargetProduct.sketchUpFileName,
-      sketchUpFileSize: uploadSkpFileSize || uploadTargetProduct.sketchUpFileSize,
-      sketchUpUrl: uploadSkpFileBlobUrl || uploadTargetProduct.sketchUpUrl,
-    });
-    showToast(`Ativos 3D (.GLB) e SketchUp (.SKP) de "${uploadTargetProduct.name}" salvos com sucesso!`);
-    setUpload3dModalOpen(false);
-  };
-
-  const handleRemove3dModel = (productId: string) => {
-    setConfirmState({
-      title: 'Desassociar modelo 3D',
-      message: 'Deseja realmente desassociar o modelo 3D deste produto? O arquivo .SKP permanecerá disponível.',
-      confirmLabel: 'Desassociar 3D',
-      variant: 'danger',
-      onConfirm: async () => {
-        await updateProduct(productId, {
-          model_3d_url: undefined,
-          model_3d_status: 'none',
-        });
-        showToast('Modelo 3D desassociado do produto. Arquivo .SKP preservado.');
-        setConfirmState(null);
-      },
-    });
-  };
-
-  const handleFileUploadGLB = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const isGlb = file.name.toLowerCase().endsWith('.glb');
-    const isGltf = file.name.toLowerCase().endsWith('.gltf');
-    if (!isGlb && !isGltf) {
-      showToast('Por favor, selecione um arquivo no formato .glb ou .gltf.');
-      return;
-    }
-    const blobUrl = URL.createObjectURL(file);
-    registerModelFile(blobUrl, file);
-    if (uploadTargetProduct) {
-      registerModelFile(uploadTargetProduct.id, file);
-    }
-    setUploadUrlInput(blobUrl);
-    setUploadFormatInput(isGlb ? 'glb' : 'gltf');
-    showToast(`Gravando "${file.name}" no armazenamento permanente...`);
-
-    try {
-      const res = await upload3DAsset(file, 'models_3d');
-      setUploadUrlInput(res.url);
-      registerModelFile(res.url, file);
-      if (uploadTargetProduct) {
-        registerModelFile(uploadTargetProduct.id, file);
-      }
-      showToast(`Arquivo 3D salvo permanentemente no servidor. Não sumirá após F5!`);
-    } catch (err: any) {
-      console.warn('Upload persistente:', err);
-    }
-  };
-
-  const handleDropGLB = async (e: React.DragEvent) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    const isGlb = file.name.toLowerCase().endsWith('.glb');
-    const isGltf = file.name.toLowerCase().endsWith('.gltf');
-    if (!isGlb && !isGltf) {
-      showToast('Por favor, solte um arquivo no formato .glb ou .gltf.');
-      return;
-    }
-    const blobUrl = URL.createObjectURL(file);
-    registerModelFile(blobUrl, file);
-    if (uploadTargetProduct) {
-      registerModelFile(uploadTargetProduct.id, file);
-    }
-    setUploadUrlInput(blobUrl);
-    setUploadFormatInput(isGlb ? 'glb' : 'gltf');
-    showToast(`Gravando "${file.name}" permanentemente...`);
-
-    try {
-      const res = await upload3DAsset(file, 'models_3d');
-      setUploadUrlInput(res.url);
-      registerModelFile(res.url, file);
-      if (uploadTargetProduct) {
-        registerModelFile(uploadTargetProduct.id, file);
-      }
-      showToast(`Modelo 3D gravado permanentemente no servidor!`);
-    } catch (err: any) {
-      console.warn('Upload persistente:', err);
-    }
-  };
-
-  const handleFileUploadSKP = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.skp')) {
-      showToast('Por favor, selecione um arquivo com extensão .skp (Trimble SketchUp).');
-      return;
-    }
-    const sizeMb = (file.size / (1024 * 1024)).toFixed(1) + ' MB';
-    const blobUrl = URL.createObjectURL(file);
-    registerModelFile(blobUrl + '_skp', file);
-    if (uploadTargetProduct) {
-      registerModelFile(uploadTargetProduct.id + '_skp', file);
-    }
-    setUploadSkpFileName(file.name);
-    setUploadSkpFileSize(sizeMb);
-    setUploadSkpFileBlobUrl(blobUrl);
-    showToast(`Gravando arquivo SketchUp "${file.name}" permanentemente...`);
-
-    try {
-      const res = await upload3DAsset(file, 'sketchup_skp');
-      setUploadSkpFileBlobUrl(res.url);
-      registerModelFile(res.url + '_skp', file);
-      if (uploadTargetProduct) {
-        registerModelFile(uploadTargetProduct.id + '_skp', file);
-      }
-      showToast(`Arquivo .SKP salvo permanentemente no servidor!`);
-    } catch (err: any) {
-      console.warn('Erro ao persistir SKP:', err);
-    }
-  };
-
-  const handleDropSKP = async (e: React.DragEvent) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.skp')) {
-      showToast('Por favor, solte um arquivo com extensão .skp (Trimble SketchUp).');
-      return;
-    }
-    const sizeMb = (file.size / (1024 * 1024)).toFixed(1) + ' MB';
-    const blobUrl = URL.createObjectURL(file);
-    registerModelFile(blobUrl + '_skp', file);
-    if (uploadTargetProduct) {
-      registerModelFile(uploadTargetProduct.id + '_skp', file);
-    }
-    setUploadSkpFileName(file.name);
-    setUploadSkpFileSize(sizeMb);
-    setUploadSkpFileBlobUrl(blobUrl);
-    showToast(`Gravando "${file.name}" permanentemente...`);
-
-    try {
-      const res = await upload3DAsset(file, 'sketchup_skp');
-      setUploadSkpFileBlobUrl(res.url);
-      registerModelFile(res.url + '_skp', file);
-      if (uploadTargetProduct) {
-        registerModelFile(uploadTargetProduct.id + '_skp', file);
-      }
-      showToast(`Arquivo .SKP persistido com sucesso!`);
-    } catch (err: any) {
-      console.warn('Erro ao persistir SKP:', err);
-    }
   };
 
   const handleProdModalFileUploadSKP = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -562,6 +394,135 @@ export const AdminPanel: React.FC = () => {
     } finally {
       setIsUploadingProd3d(false);
       e.target.value = '';
+    }
+  };
+
+  const handleConvertProdModalSkpToGlb = async () => {
+    const skpUrl = prodSkpUrl.trim();
+    if (!skpUrl) {
+      const msg = 'Envie ou informe um arquivo .SKP na Seção 2 antes de converter.';
+      setProdMediaError((prev) => ({ ...prev, model3d: msg }));
+      showToast(msg);
+      return;
+    }
+    if (isUploadingProdSkp) {
+      showToast('Aguarde o envio do arquivo .SKP terminar antes de converter.');
+      return;
+    }
+
+    const sourceFileName = prodSkpName.trim() || skpUrl.split('/').pop()?.split('?')[0] || 'modelo.skp';
+    const controller = new AbortController();
+    prodSkpConvertAbortRef.current = controller;
+
+    setIsConvertingProdSkp(true);
+    setProdSkpConvertProgress(10);
+    setProdSkpConvertElapsed(0);
+    setProdSkpConvertStage('Lendo arquivo .SKP importado...');
+    setProdMediaError((prev) => ({ ...prev, model3d: undefined }));
+
+    const startedAt = Date.now();
+    const progressTimer = window.setInterval(() => {
+      const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+      setProdSkpConvertElapsed(elapsedSec);
+      setProdSkpConvertProgress((prev) => {
+        if (prev < 28) return Math.min(28, prev + 6);
+        if (prev < 62) return Math.min(62, prev + 3);
+        if (prev < 88) return Math.min(88, prev + 1.5);
+        if (prev < 94) return Math.min(94, prev + 0.4);
+        return prev;
+      });
+      if (elapsedSec < 3) {
+        setProdSkpConvertStage('Enviando arquivo .SKP para a API de conversão 3D...');
+      } else if (elapsedSec < 12) {
+        setProdSkpConvertStage('Convertendo geometria e texturas de .SKP para .GLB...');
+      } else {
+        setProdSkpConvertStage('Finalizando otimização do modelo 3D na API (aguarde alguns instantes)...');
+      }
+    }, 650);
+
+    try {
+      let response: Response;
+      if (skpUrl.startsWith('blob:')) {
+        const blobRes = await fetch(skpUrl);
+        const skpBlob = await blobRes.blob();
+        const queryName = encodeURIComponent(sourceFileName);
+        response = await fetch(`/api/convert-skp-render?filename=${queryName}&format=json`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            Accept: 'application/json',
+          },
+          body: skpBlob,
+          signal: controller.signal,
+        });
+      } else {
+        response = await fetch('/api/convert-skp-render-from-url', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            skpUrl,
+            filename: sourceFileName,
+          }),
+          signal: controller.signal,
+        });
+      }
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data || !data.success || !data.url) {
+        const errorMsg =
+          data?.error || 'Não foi possível converter o arquivo .SKP. Verifique se o arquivo é válido e tente novamente.';
+        setProdMediaError((prev) => ({ ...prev, model3d: errorMsg }));
+        showToast('Falha na conversão do arquivo .SKP para .GLB.');
+        return;
+      }
+
+      setProdSkpConvertProgress(96);
+      setProdSkpConvertStage('Salvando modelo .GLB e preparando visualização 3D...');
+
+      // Pre-register the converted .glb blob in memory so "Testar Prévia 3D Agora" opens instantaneously
+      try {
+        const glbRes = await fetch(data.url);
+        if (glbRes.ok) {
+          const glbBlob = await glbRes.blob();
+          registerModelFile(data.url, glbBlob);
+          if (editingProductId) {
+            registerModelFile(editingProductId, glbBlob);
+          }
+        }
+      } catch {
+        // Non-blocking: FurnitureViewer3D can still load directly from data.url
+      }
+
+      setProdModel3dUrl(data.url);
+      setProdModel3dFormat('glb');
+      setProdModel3dStatus('ready');
+      setProdSkpConvertProgress(100);
+      setProdSkpConvertStage('Modelo .GLB convertido e aplicado com sucesso!');
+
+      await new Promise((r) => window.setTimeout(r, 380));
+      const outputName = data.fileName || sourceFileName.replace(/\.skp$/i, '.glb');
+      showToast(`Arquivo "${outputName}" convertido e aplicado na visualização 3D!`);
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        showToast('Conversão cancelada.');
+      } else {
+        const msg = err?.message || 'Erro de comunicação com a API de conversão 3D.';
+        setProdMediaError((prev) => ({ ...prev, model3d: msg }));
+        showToast('Erro ao converter o arquivo .SKP para .GLB.');
+      }
+    } finally {
+      window.clearInterval(progressTimer);
+      prodSkpConvertAbortRef.current = null;
+      setIsConvertingProdSkp(false);
+    }
+  };
+
+  const handleCancelProdSkpConversion = () => {
+    if (prodSkpConvertAbortRef.current) {
+      prodSkpConvertAbortRef.current.abort();
     }
   };
 
@@ -681,67 +642,10 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const handleConvertSkpToGlb = async () => {
-    if (!uploadTargetProduct) return;
-    setIsConvertingSkp(true);
-    setConversionFeedback(null);
-
-    try {
-      const response = await fetch('/api/convert-skp-to-glb', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileName: uploadSkpFileName || uploadTargetProduct.sketchUpFileName || `${uploadTargetProduct.name}.skp`,
-          productId: uploadTargetProduct.id,
-        })
-      });
-
-      const result = await response.json().catch(() => ({ success: false, error: 'Resposta inválida do servidor' }));
-
-      if (result.needsConfig) {
-        setConversionFeedback({
-          title: 'Configuração de Chave Necessária (.env)',
-          message: result.message || 'Defina CLOUDCONVERT_API_KEY no arquivo .env.',
-          suggestion: 'Abra o arquivo .env e cole sua chave CloudConvert obtida em cloudconvert.com.',
-          type: 'warning'
-        });
-      } else if (!result.success && result.isUnsupportedFormat) {
-        setConversionFeedback({
-          title: 'Formato .SKP Não Suportado pela CloudConvert',
-          message: result.explanation || 'A CloudConvert não suporta converter arquivos .SKP para .GLB diretamente.',
-          suggestion: result.suggestion || 'Recomendamos exportar o .glb direto do próprio SketchUp pelo menu Arquivo > Exportar Modelo 3D.',
-          type: 'warning'
-        });
-      } else if (!result.success) {
-        setConversionFeedback({
-          title: 'Aviso da CloudConvert API',
-          message: result.error || 'Falha ao solicitar conversão.',
-          suggestion: result.suggestion,
-          type: 'error'
-        });
-      } else {
-        setConversionFeedback({
-          title: 'Conversão Solicitada com Sucesso!',
-          message: 'O arquivo foi enviado para processamento no CloudConvert.',
-          type: 'success'
-        });
-        showToast('Conversão iniciada com sucesso via CloudConvert API.');
-      }
-    } catch (err: any) {
-      setConversionFeedback({
-        title: 'Erro de Conexão',
-        message: err?.message || 'Não foi possível conectar ao endpoint /api/convert-skp-to-glb.',
-        type: 'error'
-      });
-    } finally {
-      setIsConvertingSkp(false);
-    }
-  };
-
   const handleProductSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isUploadingProdImages || isUploadingProdSkp || isUploadingProd3d) {
-      showToast('Aguarde o término do envio dos arquivos antes de salvar.');
+    if (isUploadingProdImages || isUploadingProdSkp || isUploadingProd3d || isConvertingProdSkp) {
+      showToast('Aguarde o término do envio ou conversão dos arquivos antes de salvar.');
       return;
     }
 
@@ -754,6 +658,16 @@ export const AdminPanel: React.FC = () => {
       if (!imagesArr.includes(url)) imagesArr.push(url);
     }
 
+    if (imagesArr.length === 0) {
+      setProdMediaError((prev) => ({
+        ...prev,
+        images: 'Envie ou adicione pelo menos uma foto do produto antes de salvar.',
+      }));
+      showToast('Adicione pelo menos uma foto do produto antes de salvar.');
+      prodImagesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
     const dims = {
       widthCm: Number(prodWidth),
       heightCm: Number(prodHeight),
@@ -761,8 +675,7 @@ export const AdminPanel: React.FC = () => {
       seatHeightCm: prodSeatHeight ? Number(prodSeatHeight) : undefined,
     };
 
-    const finalImages =
-      imagesArr.length > 0 ? imagesArr : ['/src/assets/images/oro_sofa_verona_1794251819128.jpg'];
+    const finalImages = imagesArr;
 
     if (editingProductId) {
       updateProduct(editingProductId, {
@@ -956,34 +869,53 @@ export const AdminPanel: React.FC = () => {
     });
   };
 
-  // If visitor or non-admin is viewing, show access control prompt
+  // Strict production access control: only the official admin account can view or operate the Admin Panel
   const isAdmin = currentUser?.role === 'admin';
+
+  if (!isAdmin) {
+    return (
+      <div className="py-20 lg:py-28 bg-[#F7F6F2] min-h-[75vh] px-6 flex items-center justify-center">
+        <div className="max-w-md w-full bg-white p-8 lg:p-10 rounded border border-[#D9D1C5]/80 shadow-xs text-center space-y-6">
+          <div className="w-14 h-14 rounded-full bg-[#242424] text-[#A58A60] flex items-center justify-center mx-auto">
+            <Shield className="w-6 h-6" />
+          </div>
+
+          <div className="space-y-2">
+            <span className="text-[11px] uppercase tracking-[0.25em] text-[#8C734B] font-semibold">
+              Área Restrita
+            </span>
+            <h1 className="font-serif text-2xl sm:text-3xl text-[#242424] font-normal">
+              Acesso Exclusivo do Administrador
+            </h1>
+            <p className="text-sm text-[#5A5752] leading-relaxed">
+              O Painel Administrativo da ORO CASA é restrito à conta oficial de administração. Faça login com as credenciais autorizadas para continuar.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setCurrentView('login')}
+              className="w-full sm:w-auto px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded transition-colors cursor-pointer"
+            >
+              Entrar como Administrador
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentView('home')}
+              className="w-full sm:w-auto px-5 py-2.5 border border-[#D9D1C5] hover:bg-[#F7F6F2] text-[#242424] text-xs uppercase tracking-wider font-medium rounded transition-colors cursor-pointer"
+            >
+              Voltar ao Início
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="py-8 lg:py-12 bg-[#F7F6F2] min-h-screen">
       <div className="max-w-7xl mx-auto px-6 space-y-6">
-        {/* Permission Guard Notice when not logged as Admin */}
-        {!isAdmin && (
-          <div className="bg-amber-50 border border-amber-300 rounded p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <AlertCircle className="w-5 h-5 text-amber-700 shrink-0" />
-              <div>
-                <p className="text-xs font-semibold text-amber-900">
-                  Modo de Demonstração Administrativa (Visualização Restrita)
-                </p>
-                <p className="text-[11px] text-amber-800">
-                  Você está visualizando como <strong>{currentUser ? currentUser.name : 'Visitante'}</strong>. Para exercer controle operacional completo (aprovações, preços e edições), alterne para Administrador.
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => switchDemoRole('admin')}
-              className="px-4 py-2 bg-[#242424] text-white hover:bg-[#A58A60] rounded text-xs uppercase tracking-wider font-medium shrink-0 cursor-pointer transition-colors"
-            >
-              Acessar como Admin (Henrique Valente)
-            </button>
-          </div>
-        )}
 
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded border border-[#D9D1C5]/60 shadow-xs">
@@ -1052,21 +984,6 @@ export const AdminPanel: React.FC = () => {
                 <span>Produtos & Tabela</span>
               </div>
               <span className="font-mono text-[10px] opacity-75">{products.length}</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('models3d')}
-              className={`w-full text-left px-3.5 py-2.5 rounded font-medium transition-colors flex items-center justify-between cursor-pointer ${
-                activeTab === 'models3d' ? 'bg-[#242424] text-white' : 'text-[#77746F] hover:bg-[#F7F6F2]'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Box className="w-4 h-4 text-[#A58A60]" />
-                <span>Gestão Modelos 3D</span>
-              </div>
-              <span className="font-mono text-[10px] opacity-75">
-                {products.filter((p) => p.model_3d_status === 'ready' || p.model_3d_url).length}
-              </span>
             </button>
 
             <button
@@ -1330,42 +1247,131 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 {/* Search & Filters */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77746F]" />
-                    <input
-                      type="text"
-                      value={productSearch}
-                      onChange={(e) => setProductSearch(e.target.value)}
-                      placeholder="Buscar por nome, código ou material..."
-                      className="w-full pl-9 pr-3 py-2 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-xs text-[#242424]"
-                    />
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77746F]" />
+                      <input
+                        type="text"
+                        value={productSearch}
+                        onChange={(e) => setProductSearch(e.target.value)}
+                        placeholder="Buscar por nome, código ou material..."
+                        className="w-full pl-9 pr-3 py-2 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-xs text-[#242424]"
+                      />
+                    </div>
+
+                    <div>
+                      <select
+                        value={productCategoryFilter}
+                        onChange={(e) => setProductCategoryFilter(e.target.value)}
+                        className="w-full p-2 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-xs text-[#242424]"
+                      >
+                        <option value="all">Todas as Categorias</option>
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <select
+                        value={productStatusFilter}
+                        onChange={(e) => setProductStatusFilter(e.target.value as any)}
+                        className="w-full p-2 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-xs text-[#242424]"
+                      >
+                        <option value="all">Todos os Status</option>
+                        <option value="published">Apenas Publicados</option>
+                        <option value="hidden">Apenas Ocultos / Rascunhos</option>
+                        <option value="inStock">Apenas Pronta Entrega</option>
+                      </select>
+                    </div>
                   </div>
 
-                  <div>
-                    <select
-                      value={productCategoryFilter}
-                      onChange={(e) => setProductCategoryFilter(e.target.value)}
-                      className="w-full p-2 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-xs text-[#242424]"
-                    >
-                      <option value="all">Todas as Categorias</option>
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                    </select>
-                  </div>
+                  {/* Checkboxes de 3D e .SKP */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 bg-[#F7F6F2]/80 border border-[#D9D1C5]/70 rounded text-xs">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-[#77746F]">
+                        Arquivos 3D:
+                      </span>
 
-                  <div>
-                    <select
-                      value={productStatusFilter}
-                      onChange={(e) => setProductStatusFilter(e.target.value as any)}
-                      className="w-full p-2 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-xs text-[#242424]"
-                    >
-                      <option value="all">Todos os Status</option>
-                      <option value="published">Apenas Publicados</option>
-                      <option value="hidden">Apenas Ocultos / Rascunhos</option>
-                      <option value="inStock">Apenas Pronta Entrega</option>
-                    </select>
+                      <label className="inline-flex items-center gap-2 cursor-pointer text-[#242424] select-none">
+                        <input
+                          type="checkbox"
+                          checked={filterWith3d}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setFilterWith3d(checked);
+                            if (checked) setFilterWithout3d(false);
+                          }}
+                          className="w-3.5 h-3.5 rounded border-[#D9D1C5] accent-[#242424] cursor-pointer"
+                        />
+                        <span>Com visualização 3D</span>
+                      </label>
+
+                      <label className="inline-flex items-center gap-2 cursor-pointer text-[#242424] select-none">
+                        <input
+                          type="checkbox"
+                          checked={filterWithout3d}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setFilterWithout3d(checked);
+                            if (checked) setFilterWith3d(false);
+                          }}
+                          className="w-3.5 h-3.5 rounded border-[#D9D1C5] accent-[#242424] cursor-pointer"
+                        />
+                        <span>Sem visualização 3D</span>
+                      </label>
+
+                      <span className="hidden sm:inline-block h-3.5 w-px bg-[#D9D1C5]" />
+
+                      <label className="inline-flex items-center gap-2 cursor-pointer text-[#242424] select-none">
+                        <input
+                          type="checkbox"
+                          checked={filterWithSkp}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setFilterWithSkp(checked);
+                            if (checked) setFilterWithoutSkp(false);
+                          }}
+                          className="w-3.5 h-3.5 rounded border-[#D9D1C5] accent-[#242424] cursor-pointer"
+                        />
+                        <span>Com arquivo .SKP</span>
+                      </label>
+
+                      <label className="inline-flex items-center gap-2 cursor-pointer text-[#242424] select-none">
+                        <input
+                          type="checkbox"
+                          checked={filterWithoutSkp}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setFilterWithoutSkp(checked);
+                            if (checked) setFilterWithSkp(false);
+                          }}
+                          className="w-3.5 h-3.5 rounded border-[#D9D1C5] accent-[#242424] cursor-pointer"
+                        />
+                        <span>Sem arquivo .SKP</span>
+                      </label>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-[11px] text-[#77746F]">
+                      <span>
+                        {filteredProducts.length} de {products.length} móveis
+                      </span>
+                      {(filterWith3d || filterWithout3d || filterWithSkp || filterWithoutSkp) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilterWith3d(false);
+                            setFilterWithout3d(false);
+                            setFilterWithSkp(false);
+                            setFilterWithoutSkp(false);
+                          }}
+                          className="text-[#8C734B] hover:text-[#242424] font-medium underline cursor-pointer"
+                        >
+                          Limpar
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -1386,19 +1392,35 @@ export const AdminPanel: React.FC = () => {
                     <tbody className="divide-y divide-[#F7F6F2]">
                       {filteredProducts.map((p) => {
                         const cat = categories.find((c) => c.id === p.category);
+                        const has3D = p.model_3d_status === 'ready' || Boolean(p.model_3d_url);
+                        const hasSkp = Boolean(p.sketchUpUrl || p.sketchUpFileName);
                         return (
                           <tr key={p.id} className="hover:bg-[#F7F6F2]/30 transition-colors">
                             <td className="p-3">
                               <div className="flex items-center gap-3">
                                 <img
-                                  src={p.images[0]}
+                                  src={getThumbnailUrl(p.images[0], 'card')}
                                   alt={p.name}
                                   referrerPolicy="no-referrer"
+                                  loading="lazy"
+                                  decoding="async"
                                   className="w-12 h-12 rounded object-cover bg-[#EFECE6] shrink-0 border border-[#D9D1C5]/40"
                                 />
-                                <div>
+                                <div className="space-y-0.5">
                                   <div className="font-semibold text-[#242424]">{p.name}</div>
-                                  <div className="text-[10px] text-[#77746F]">{formatDimensions(p.dimensions)}</div>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#77746F]">
+                                    <span>{formatDimensions(p.dimensions)}</span>
+                                    {has3D && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#FAF8F5] text-[#8C734B] border border-[#D9D1C5] font-medium">
+                                        3D {p.model_3d_format ? p.model_3d_format.toUpperCase() : ''}
+                                      </span>
+                                    )}
+                                    {hasSkp && (
+                                      <span className="px-1.5 py-0.5 rounded bg-stone-100 text-[#5A5752] border border-stone-200 font-mono">
+                                        .SKP
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             </td>
@@ -1439,7 +1461,16 @@ export const AdminPanel: React.FC = () => {
                             </td>
 
                             <td className="p-3 text-center">
-                              <div className="flex items-center justify-center gap-2">
+                              <div className="flex items-center justify-center gap-1.5">
+                                {has3D && (
+                                  <button
+                                    onClick={() => handleOpen3dPreview(p)}
+                                    className="p-1.5 text-[#A58A60] hover:text-[#242424] rounded hover:bg-[#F7F6F2] cursor-pointer"
+                                    title="Visualizar prévia 3D"
+                                  >
+                                    <Box className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                                 <button
                                   onClick={() => navigateToProduct(p.id)}
                                   className="p-1.5 text-[#77746F] hover:text-[#242424] rounded hover:bg-[#F7F6F2] cursor-pointer"
@@ -1450,7 +1481,7 @@ export const AdminPanel: React.FC = () => {
                                 <button
                                   onClick={() => openEditProductModal(p)}
                                   className="p-1.5 text-[#77746F] hover:text-[#242424] rounded hover:bg-[#F7F6F2] cursor-pointer"
-                                  title="Editar especificações"
+                                  title="Editar produto, fotos, .SKP e 3D"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
                                 </button>
@@ -1477,275 +1508,15 @@ export const AdminPanel: React.FC = () => {
                           </tr>
                         );
                       })}
+                      {filteredProducts.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="p-8 text-center text-xs text-[#77746F]">
+                            Nenhum móvel encontrado com os filtros selecionados.
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
-                </div>
-              </div>
-            )}
-
-            {/* TAB: 3D MODELS MANAGEMENT */}
-            {activeTab === 'models3d' && (
-              <div className="space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#F7F6F2] pb-4">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Box className="w-5 h-5 text-[#A58A60]" />
-                      <h2 className="font-serif text-2xl text-[#242424]">Gerenciamento de Modelos 3D (GLB / GLTF)</h2>
-                    </div>
-                    <p className="text-xs text-[#77746F] mt-1">
-                      Associe e substitua modelos 3D em tempo real, faça upload de arquivos .GLB/.GLTF e valide a prévia interativa antes de disponibilizar aos arquitetos.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => setCurrentView('admin-converter')}
-                      className="px-3.5 py-2 bg-[#A58A60] hover:bg-[#8F744D] text-white text-xs uppercase tracking-wider rounded font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
-                      title="Abrir ferramenta de conversão .SKP para .GLB"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Conversor SKP → GLB</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        const firstWith3d = products.find((p) => p.model_3d_status === 'ready' || p.model_3d_url) || products[0];
-                        if (firstWith3d) handleOpen3dPreview(firstWith3d);
-                      }}
-                      className="px-3.5 py-2 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <Box className="w-3.5 h-3.5 text-[#A58A60]" />
-                      <span>Abrir Visualizador 3D</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 3D KPI Metrics */}
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                  <div className="p-4 bg-[#F7F6F2] rounded border border-[#D9D1C5]/40 space-y-1">
-                    <span className="text-[10px] uppercase tracking-wider text-[#77746F]">Móveis com 3D</span>
-                    <div className="font-serif text-2xl text-[#242424] font-normal">
-                      {products.filter((p) => p.model_3d_status === 'ready' || p.model_3d_url).length} peças
-                    </div>
-                    <div className="text-[11px] text-emerald-700">Prontos para visualização 360°</div>
-                  </div>
-
-                  <div className="p-4 bg-[#F7F6F2] rounded border border-[#D9D1C5]/40 space-y-1">
-                    <span className="text-[10px] uppercase tracking-wider text-[#77746F]">Formatos GLB / GLTF</span>
-                    <div className="font-serif text-2xl text-[#242424] font-normal">
-                      {products.filter((p) => p.model_3d_format === 'glb' || p.model_3d_format === 'gltf').length} arquivos
-                    </div>
-                    <div className="text-[11px] text-[#A58A60]">Suporte a Draco e Meshopt</div>
-                  </div>
-
-                  <div className="p-4 bg-[#F7F6F2] rounded border border-[#D9D1C5]/40 space-y-1">
-                    <span className="text-[10px] uppercase tracking-wider text-[#77746F]">Procedural ORO PBR</span>
-                    <div className="font-serif text-2xl text-[#242424] font-normal">
-                      {products.filter((p) => p.model_3d_format === 'procedural').length} peças
-                    </div>
-                    <div className="text-[11px] text-[#77746F]">Zero dependência externa</div>
-                  </div>
-
-                  <div className="p-4 bg-[#F7F6F2] rounded border border-[#D9D1C5]/40 space-y-1">
-                    <span className="text-[10px] uppercase tracking-wider text-[#77746F]">Arquivos Técnicos .SKP</span>
-                    <div className="font-serif text-2xl text-[#242424] font-normal">
-                      {products.filter((p) => !!p.sketchUpFileName).length} arquivos
-                    </div>
-                    <div className="text-[11px] text-[#77746F]">Download para SketchUp</div>
-                  </div>
-                </div>
-
-                {/* Filters */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="relative sm:col-span-2">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77746F]" />
-                    <input
-                      type="text"
-                      value={model3dSearch}
-                      onChange={(e) => setModel3dSearch(e.target.value)}
-                      placeholder="Buscar por móvel, código ou formato 3D..."
-                      className="w-full pl-9 pr-3 py-2 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-xs text-[#242424]"
-                    />
-                  </div>
-
-                  <div>
-                    <select
-                      value={model3dStatusFilter}
-                      onChange={(e) => setModel3dStatusFilter(e.target.value as any)}
-                      className="w-full p-2 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-xs text-[#242424]"
-                    >
-                      <option value="all">Todos os Móveis</option>
-                      <option value="ready">Apenas com 3D Ativo</option>
-                      <option value="none">Apenas Sem Modelo 3D</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* 3D Products Table */}
-                <div className="overflow-x-auto border border-[#D9D1C5]/40 rounded">
-                  <table className="w-full text-xs border-collapse">
-                    <thead>
-                      <tr className="border-b border-[#D9D1C5]/50 bg-[#F7F6F2]/70 text-[#77746F] uppercase text-[10px] tracking-wider">
-                        <th className="p-3 text-left">Foto & Móvel</th>
-                        <th className="p-3 text-left">Código / Categoria</th>
-                        <th className="p-3 text-center">Status 3D</th>
-                        <th className="p-3 text-left">Formato / Fonte</th>
-                        <th className="p-3 text-left">Arquivo .SKP Original</th>
-                        <th className="p-3 text-center">Ações 3D</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#F7F6F2]">
-                      {products
-                        .filter((p) => {
-                          if (model3dSearch.trim()) {
-                            const term = model3dSearch.toLowerCase().trim();
-                            const matchName = p.name.toLowerCase().includes(term);
-                            const matchCode = p.code.toLowerCase().includes(term);
-                            const matchFormat = (p.model_3d_format || '').toLowerCase().includes(term);
-                            if (!matchName && !matchCode && !matchFormat) return false;
-                          }
-                          const has3D = p.model_3d_status === 'ready' || Boolean(p.model_3d_url);
-                          if (model3dStatusFilter === 'ready' && !has3D) return false;
-                          if (model3dStatusFilter === 'none' && has3D) return false;
-                          return true;
-                        })
-                        .map((p) => {
-                          const has3D = p.model_3d_status === 'ready' || Boolean(p.model_3d_url);
-                          return (
-                            <tr key={p.id} className="hover:bg-[#F7F6F2]/30 transition-colors">
-                              <td className="p-3">
-                                <div className="flex items-center gap-3">
-                                  <img
-                                    src={p.images[0]}
-                                    alt={p.name}
-                                    referrerPolicy="no-referrer"
-                                    className="w-12 h-12 rounded object-cover bg-[#EFECE6] shrink-0 border border-[#D9D1C5]/40"
-                                  />
-                                  <div>
-                                    <div className="font-semibold text-[#242424]">{p.name}</div>
-                                    <div className="text-[10px] text-[#77746F]">{formatDimensions(p.dimensions)}</div>
-                                  </div>
-                                </div>
-                              </td>
-
-                              <td className="p-3">
-                                <div className="font-mono text-[#77746F]">{p.code}</div>
-                                <div className="text-[10px] text-[#A58A60]">{p.category}</div>
-                              </td>
-
-                              <td className="p-3 text-center">
-                                {has3D ? (
-                                  <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">
-                                    3D Ativo
-                                  </span>
-                                ) : (
-                                  <span className="px-2 py-0.5 rounded text-[10px] bg-stone-100 text-stone-600">
-                                    Sem 3D
-                                  </span>
-                                )}
-                              </td>
-
-                              <td className="p-3">
-                                {has3D ? (
-                                  <div className="space-y-0.5">
-                                    <span className="font-mono font-medium text-[#242424] uppercase text-[10px] bg-[#F7F6F2] px-1.5 py-0.5 rounded border border-[#D9D1C5]/50">
-                                      {p.model_3d_format || 'GLB'}
-                                    </span>
-                                    <div className="text-[10px] text-[#77746F] truncate max-w-[160px]" title={p.model_3d_url}>
-                                      {p.model_3d_url?.startsWith('http') ? 'Arquivo Remoto / CDN' : p.model_3d_url?.startsWith('blob') ? 'Arquivo Local Carregado' : 'Procedural PBR ORO'}
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <span className="text-[11px] text-[#77746F] italic">Aguardando upload</span>
-                                )}
-                              </td>
-
-                              <td className="p-3">
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <div className="text-[11px] font-mono text-[#242424] flex items-center gap-1.5 truncate" title={p.sketchUpFileName}>
-                                      <FileCode className="w-3.5 h-3.5 text-[#A58A60] shrink-0" />
-                                      <span className="truncate">{p.sketchUpFileName || 'Arquivo .SKP padrão'}</span>
-                                    </div>
-                                    <div className="text-[10px] text-[#77746F]">
-                                      {p.sketchUpFileSize || '12.4 MB'} · Preservado para download
-                                    </div>
-                                  </div>
-                                  <button
-                                    onClick={() => downloadProductSkpFile(p, showToast)}
-                                    className="p-1.5 bg-[#F7F6F2] hover:bg-[#A58A60] hover:text-white text-[#242424] rounded transition-colors cursor-pointer shrink-0"
-                                    title="Testar download deste arquivo .SKP"
-                                  >
-                                    <Download className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              </td>
-
-                              <td className="p-3 text-center">
-                                <div className="flex items-center justify-center gap-2">
-                                  <button
-                                    onClick={() => handleOpen3dPreview(p)}
-                                    className="px-2.5 py-1 bg-[#242424] hover:bg-[#A58A60] text-white rounded text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer"
-                                    title="Visualizar modelo 3D em tempo real"
-                                  >
-                                    <Box className="w-3 h-3 text-[#A58A60]" />
-                                    <span>Prévia</span>
-                                  </button>
-
-                                  <button
-                                    onClick={() => handleOpen3dUpload(p)}
-                                    className="px-2.5 py-1 border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer"
-                                    title="Fazer upload do arquivo GLB ou SKP"
-                                  >
-                                    <Upload className="w-3 h-3 text-[#77746F]" />
-                                    <span>Gerenciar 3D / SKP</span>
-                                  </button>
-
-                                  {has3D && (
-                                    <button
-                                      onClick={() => handleRemove3dModel(p.id)}
-                                      className="p-1 text-gray-400 hover:text-red-600 rounded hover:bg-red-50 cursor-pointer"
-                                      title="Desassociar modelo 3D"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Technical Guidelines Card */}
-                <div className="p-5 bg-[#F7F6F2] rounded border border-[#D9D1C5]/60 space-y-3">
-                  <div className="font-serif text-base text-[#242424] font-medium flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#A58A60]" />
-                    <span>Diretrizes de Especificação para Ativos 3D ORO CASA</span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-[#77746F]">
-                    <div className="space-y-1">
-                      <strong className="text-[#242424] block">1. Formato Preferencial:</strong>
-                      <p className="leading-relaxed">
-                        Utilize arquivos binários <code>.glb</code> com texturas PBR embutidas. Modelos <code>.gltf</code> com texturas externas também são suportados via URL pública.
-                      </p>
-                    </div>
-
-                    <div className="space-y-1">
-                      <strong className="text-[#242424] block">2. Otimização e Draco:</strong>
-                      <p className="leading-relaxed">
-                        Mantenha o tamanho do arquivo abaixo de 15MB e a contagem de polígonos abaixo de 120k triângulos. O visualizador suporta descompressão Draco automática.
-                      </p>
-                    </div>
-
-                    <div className="space-y-1">
-                      <strong className="text-[#242424] block">3. Preservação do SketchUp:</strong>
-                      <p className="leading-relaxed">
-                        O arquivo original <code>.SKP</code> nunca é substituído pelo GLB. Ambos convivem: o GLB para visualização no navegador e o SKP para download dos arquitetos.
-                      </p>
-                    </div>
-                  </div>
                 </div>
               </div>
             )}
@@ -1834,17 +1605,23 @@ export const AdminPanel: React.FC = () => {
                           </td>
 
                           <td className="p-3">
-                            <select
-                              value={u.role}
-                              onChange={(e) => updateUserRole(u.id, e.target.value as UserRole)}
-                              disabled={u.id === currentUser?.id}
-                              className="p-1 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[11px] text-[#242424] cursor-pointer"
-                              title="Alterar permissão do usuário"
-                            >
-                              <option value="architect">Arquiteto</option>
-                              <option value="sales">Vendedor</option>
-                              <option value="admin">Administrador</option>
-                            </select>
+                            {u.role === 'admin' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#242424] text-[#F7F6F2] text-[10px] uppercase tracking-wider font-medium">
+                                <Shield className="w-3 h-3 text-[#A58A60]" />
+                                Administrador
+                              </span>
+                            ) : (
+                              <select
+                                value={u.role}
+                                onChange={(e) => updateUserRole(u.id, e.target.value as UserRole)}
+                                disabled={u.id === currentUser?.id}
+                                className="p-1 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[11px] text-[#242424] cursor-pointer"
+                                title="Alterar permissão do usuário"
+                              >
+                                <option value="architect">Arquiteto</option>
+                                <option value="sales">Vendedor</option>
+                              </select>
+                            )}
                           </td>
 
                           <td className="p-3 text-center">
@@ -2446,6 +2223,7 @@ export const AdminPanel: React.FC = () => {
 
               {/* SEÇÃO 1: Fotos do Produto */}
               <div
+                ref={prodImagesSectionRef}
                 onDragOver={(e) => {
                   e.preventDefault();
                   setIsDraggingProdImages(true);
@@ -2457,14 +2235,16 @@ export const AdminPanel: React.FC = () => {
                 }}
                 onDrop={handleDropProdImages}
                 className={`p-4 rounded-lg border space-y-3 transition-colors ${
-                  isDraggingProdImages
-                    ? 'bg-[#EFECE6] border-[#A58A60] ring-2 ring-[#A58A60]/30'
-                    : 'bg-[#F7F6F2] border-[#D9D1C5]/80'
+                  prodMediaError.images
+                    ? 'bg-red-50/40 border-red-300 ring-1 ring-red-200'
+                    : isDraggingProdImages
+                      ? 'bg-[#EFECE6] border-[#A58A60] ring-2 ring-[#A58A60]/30'
+                      : 'bg-[#F7F6F2] border-[#D9D1C5]/80'
                 }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="w-5 h-5 rounded-full bg-[#242424] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
                         1
                       </span>
@@ -2472,9 +2252,17 @@ export const AdminPanel: React.FC = () => {
                       <h4 className="font-semibold text-[#242424] uppercase text-[11px] tracking-wider">
                         Fotos do Produto
                       </h4>
-                      <span className="px-2 py-0.5 rounded bg-white border border-[#D9D1C5] text-[10px] text-[#5A5752] font-medium">
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
+                          prodImagesList.length === 0
+                            ? prodMediaError.images
+                              ? 'bg-red-50 border-red-300 text-red-700'
+                              : 'bg-amber-50 border-amber-200 text-amber-800'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        }`}
+                      >
                         {prodImagesList.length === 0
-                          ? 'Nenhuma foto'
+                          ? 'Obrigatório · mín. 1 foto'
                           : prodImagesList.length === 1
                             ? '1 foto'
                             : `${prodImagesList.length} fotos`}
@@ -2803,17 +2591,32 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D9D1C5]/50 text-xs text-[#77746F]">
-                  <label className="px-3.5 py-2 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded cursor-pointer font-medium flex items-center gap-1.5 transition-colors shadow-xs">
-                    <Upload className={`w-3.5 h-3.5 text-[#A58A60] ${isUploadingProd3d ? 'animate-pulse' : ''}`} />
-                    <span>{isUploadingProd3d ? 'Enviando 3D...' : 'Enviar Arquivo .GLB / .GLTF'}</span>
-                    <input
-                      type="file"
-                      accept=".glb,.gltf"
-                      disabled={isUploadingProd3d}
-                      onChange={handleProdModalFileUpload3D}
-                      className="hidden"
-                    />
-                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="px-3.5 py-2 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] rounded cursor-pointer font-medium flex items-center gap-1.5 transition-colors shadow-xs">
+                      <Upload className={`w-3.5 h-3.5 text-[#A58A60] ${isUploadingProd3d ? 'animate-pulse' : ''}`} />
+                      <span>{isUploadingProd3d ? 'Enviando 3D...' : 'Enviar Arquivo .GLB / .GLTF'}</span>
+                      <input
+                        type="file"
+                        accept=".glb,.gltf"
+                        disabled={isUploadingProd3d || isConvertingProdSkp}
+                        onChange={handleProdModalFileUpload3D}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {prodSkpUrl.trim() && (
+                      <button
+                        type="button"
+                        onClick={handleConvertProdModalSkpToGlb}
+                        disabled={isUploadingProdSkp || isConvertingProdSkp || isUploadingProd3d}
+                        className="px-3.5 py-2 bg-[#A58A60] hover:bg-[#8C734B] disabled:opacity-60 disabled:cursor-not-allowed text-white rounded font-medium flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+                        title="Converter automaticamente o arquivo .SKP da Seção 2 para .GLB via API e aplicar no visualizador 3D"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isConvertingProdSkp ? 'animate-spin' : ''}`} />
+                        <span>Converter .SKP para .GLB e Utilizar</span>
+                      </button>
+                    )}
+                  </div>
 
                   {prodModel3dUrl && (
                     <div className="flex items-center gap-2">
@@ -2846,10 +2649,7 @@ export const AdminPanel: React.FC = () => {
                             },
                             materials: prodMaterials.split(',').map((m) => m.trim()),
                             finishes: prodFinishes.split(',').map((f) => f.trim()),
-                            images:
-                              prodImagesList.length > 0
-                                ? prodImagesList
-                                : ['/src/assets/images/oro_sofa_verona_1794251819128.jpg'],
+                            images: prodImagesList,
                             price: Number(prodPrice) || 0,
                             model_3d_url: prodModel3dUrl,
                             model_3d_format: prodModel3dFormat,
@@ -2897,27 +2697,100 @@ export const AdminPanel: React.FC = () => {
 
               </div>
 
-              <div className="px-6 py-4 flex items-center justify-end gap-3 border-t border-[#D9D1C5]/60 shrink-0 bg-[#F7F6F2]/60">
-                <button
-                  type="button"
-                  onClick={() => setProductModalOpen(false)}
-                  className="px-4 py-2 text-xs text-[#77746F] hover:text-[#242424] cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={isUploadingProdImages || isUploadingProdSkp || isUploadingProd3d}
-                  className="px-6 py-2.5 bg-[#242424] hover:bg-[#A58A60] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs uppercase tracking-wider rounded font-medium transition-colors cursor-pointer"
-                >
-                  {isUploadingProdImages || isUploadingProdSkp || isUploadingProd3d
-                    ? 'Aguarde o envio...'
-                    : editingProductId
-                      ? 'Salvar Alterações'
-                      : 'Publicar Produto'}
-                </button>
+              <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#D9D1C5]/60 shrink-0 bg-[#F7F6F2]/60">
+                <div className="text-[11px] text-[#77746F]">
+                  {prodImagesList.length === 0 && parseImageUrlsInput(prodNewImageUrl).length === 0 ? (
+                    <span className="text-amber-800 font-medium">
+                      Adicione pelo menos 1 foto do produto para salvar.
+                    </span>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-3 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setProductModalOpen(false)}
+                    className="px-4 py-2 text-xs text-[#77746F] hover:text-[#242424] cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isUploadingProdImages || isUploadingProdSkp || isUploadingProd3d || isConvertingProdSkp}
+                    className="px-6 py-2.5 bg-[#242424] hover:bg-[#A58A60] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs uppercase tracking-wider rounded font-medium transition-colors cursor-pointer"
+                  >
+                    {isConvertingProdSkp
+                      ? 'Convertendo .SKP...'
+                      : isUploadingProdImages || isUploadingProdSkp || isUploadingProd3d
+                        ? 'Aguarde o envio...'
+                        : editingProductId
+                          ? 'Salvar Alterações'
+                          : 'Publicar Produto'}
+                  </button>
+                </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* OVERLAY: Progresso da Conversão .SKP -> .GLB */}
+      {isConvertingProdSkp && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Convertendo arquivo SketchUp para GLB"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+        >
+          <div className="bg-white rounded-xl max-w-md w-full p-6 border border-[#D9D1C5] shadow-2xl space-y-5">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-lg bg-[#242424] text-[#A58A60] flex items-center justify-center shrink-0">
+                <RefreshCw className="w-5 h-5 animate-spin" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <span className="text-[10px] uppercase tracking-[0.18em] text-[#8C734B] font-semibold">
+                  Conversão 3D Automática
+                </span>
+                <h3 className="font-serif text-xl text-[#242424] leading-snug">
+                  Convertendo .SKP para .GLB...
+                </h3>
+                <p className="text-xs text-[#5A5752] truncate font-mono" title={prodSkpName || prodSkpUrl}>
+                  {prodSkpName || prodSkpUrl.split('/').pop()}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#242424] font-medium">{prodSkpConvertStage}</span>
+                <span className="font-mono text-[#8C734B] font-semibold tabular-nums shrink-0 ml-2">
+                  {Math.round(prodSkpConvertProgress)}%
+                </span>
+              </div>
+              <div className="w-full h-2.5 bg-[#EFECE6] rounded-full overflow-hidden border border-[#D9D1C5]/60">
+                <div
+                  className="h-full bg-gradient-to-r from-[#8C734B] to-[#A58A60] transition-all duration-500 ease-out rounded-full"
+                  style={{ width: `${Math.min(100, Math.max(5, prodSkpConvertProgress))}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-[#77746F]">
+                <span>Não feche esta janela durante a conversão.</span>
+                <span className="font-mono tabular-nums">{prodSkpConvertElapsed}s</span>
+              </div>
+            </div>
+
+            <div className="p-3 rounded bg-[#F7F6F2] border border-[#D9D1C5]/70 text-[11px] text-[#5A5752] leading-relaxed">
+              O modelo convertido será salvo automaticamente e preenchido na seção <strong>Arquivo de Visualização 3D</strong> pronto para uso.
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={handleCancelProdSkpConversion}
+                className="px-4 py-2 text-xs font-medium text-[#5A5752] hover:text-red-700 hover:bg-red-50 rounded transition-colors cursor-pointer"
+              >
+                Cancelar Conversão
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2971,301 +2844,6 @@ export const AdminPanel: React.FC = () => {
                 Fechar Prévia
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: Upload / Associate 3D Model */}
-      {upload3dModalOpen && uploadTargetProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl max-w-xl w-full max-h-[90vh] flex flex-col border border-[#D9D1C5] shadow-2xl animate-in fade-in duration-200 my-auto overflow-hidden">
-            {/* Modal Header (Fixed at top) */}
-            <div className="p-5 pb-3 border-b border-[#D9D1C5]/60 flex items-center justify-between shrink-0 bg-white">
-              <div className="min-w-0 pr-3">
-                <span className="text-[10px] uppercase tracking-wider text-[#A58A60] font-semibold">
-                  {uploadTargetProduct.code}
-                </span>
-                <h3 className="font-serif text-xl sm:text-2xl text-[#242424] truncate">
-                  Gerenciar Ativos 3D & SketchUp — {uploadTargetProduct.name}
-                </h3>
-              </div>
-              <button 
-                type="button"
-                onClick={() => setUpload3dModalOpen(false)} 
-                className="p-1.5 text-gray-400 hover:text-black hover:bg-[#F7F6F2] rounded-full transition-colors cursor-pointer shrink-0"
-                title="Fechar"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSave3dModel} className="flex flex-col flex-1 overflow-hidden">
-              <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
-              {/* Drag and Drop / File upload zone */}
-              <div 
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={handleDropGLB}
-                className="border-2 border-dashed border-[#D9D1C5] hover:border-[#A58A60] rounded-lg p-6 text-center space-y-3 bg-[#F7F6F2]/50 transition-colors cursor-pointer"
-              >
-                <UploadCloud className="w-8 h-8 text-[#A58A60] mx-auto" />
-                <div className="space-y-1">
-                  <p className="font-semibold text-[#242424]">Selecione ou arraste seu arquivo .GLB ou .GLTF</p>
-                  <p className="text-[11px] text-[#77746F]">
-                    Compatível com modelos binários .GLB de qualquer software (SketchUp, Blender, 3ds Max, Rhino).
-                  </p>
-                </div>
-                <div>
-                  <label className="inline-block px-4 py-2 bg-white border border-[#D9D1C5] hover:border-[#242424] text-[#242424] font-medium rounded cursor-pointer transition-colors shadow-xs">
-                    <span>Procurar Arquivo Local (.glb/.gltf)</span>
-                    <input
-                      type="file"
-                      accept=".glb,.gltf"
-                      onChange={handleFileUploadGLB}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              {/* Quick Select Luxury GLB Samples */}
-              <div className="p-3 bg-[#F7F6F2] rounded-lg border border-[#D9D1C5] space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-[#242424] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-[#A58A60]" />
-                    Modelos 3D de Demonstração (1 clique para testar):
-                  </span>
-                  <span className="text-[10px] text-[#77746F]">GLBs verificados</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {SAMPLE_LUXURY_GLB_MODELS.map((sample) => (
-                    <button
-                      key={sample.name}
-                      type="button"
-                      onClick={() => {
-                        setUploadUrlInput(sample.url);
-                        setUploadFormatInput('glb');
-                        showToast(`Modelo demonstrativo "${sample.name}" selecionado.`);
-                      }}
-                      className={`text-left p-2 rounded border transition-all text-[11px] flex flex-col justify-between cursor-pointer ${
-                        uploadUrlInput === sample.url
-                          ? 'border-[#A58A60] bg-white ring-1 ring-[#A58A60]'
-                          : 'border-[#D9D1C5] bg-white/70 hover:bg-white hover:border-[#242424]'
-                      }`}
-                    >
-                      <span className="font-medium text-[#242424]">{sample.name}</span>
-                      <span className="text-[10px] text-[#77746F] truncate">{sample.description}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* URL fallback / Manual input */}
-              <div className="space-y-1.5">
-                <label className="block uppercase text-[#77746F] font-medium text-[11px]">Ou informe uma URL pública do modelo (.glb):</label>
-                <input
-                  type="text"
-                  value={uploadUrlInput}
-                  onChange={(e) => setUploadUrlInput(e.target.value)}
-                  placeholder="https://.../meu_modelo.glb ou data: / blob:"
-                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] font-mono text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block uppercase text-[#77746F] mb-1 font-medium text-[11px]">Formato do Ativo 3D para Web</label>
-                <select
-                  value={uploadFormatInput}
-                  onChange={(e) => setUploadFormatInput(e.target.value as any)}
-                  className="w-full p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-xs text-[#242424]"
-                >
-                  <option value="glb">GLB (Binário embutido com texturas PBR - Recomendado)</option>
-                  <option value="gltf">GLTF (JSON com texturas externas)</option>
-                  <option value="procedural">Procedural ORO CASA PBR (Renderização em tempo real)</option>
-                </select>
-              </div>
-
-              {/* SECTION: SKETCHUP (.SKP) FILE FOR ARCHITECT DOWNLOAD */}
-              <div className="p-4 bg-stone-50/90 rounded-lg border border-[#D9D1C5] space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 bg-[#242424] text-white rounded">
-                      <FileCode className="w-3.5 h-3.5 text-[#A58A60]" />
-                    </div>
-                    <div>
-                      <h4 className="font-semibold text-xs text-[#242424]">
-                        Arquivo Original Trimble SketchUp (.SKP)
-                      </h4>
-                      <p className="text-[10px] text-[#77746F]">
-                        Disponibilizado para download pelos arquitetos no catálogo e comparador
-                      </p>
-                    </div>
-                  </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">
-                    Download Ativo
-                  </span>
-                </div>
-
-                {/* Drag and Drop or Browse for .SKP */}
-                <div 
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={handleDropSKP}
-                  className="border border-dashed border-[#D9D1C5] hover:border-[#A58A60] rounded-md p-3.5 bg-white text-center space-y-2 transition-colors"
-                >
-                  <div className="space-y-2.5 text-left">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-[#F7F6F2] pb-2">
-                      <div className="font-mono text-xs font-semibold text-[#242424] flex items-center gap-1.5 truncate" title={uploadSkpFileName || uploadTargetProduct.sketchUpFileName}>
-                        <FileCode className="w-3.5 h-3.5 text-[#A58A60] shrink-0" />
-                        <span className="truncate">{uploadSkpFileName || uploadTargetProduct.sketchUpFileName || `${uploadTargetProduct.name}.skp`}</span>
-                      </div>
-                      <div className="text-[11px] text-[#77746F]">
-                        Tamanho: <strong className="text-[#242424]">{uploadSkpFileSize || uploadTargetProduct.sketchUpFileSize || '12.4 MB'}</strong> · Pronto para download
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => downloadProductSkpFile({
-                          ...uploadTargetProduct,
-                          sketchUpFileName: uploadSkpFileName,
-                          sketchUpFileSize: uploadSkpFileSize,
-                          sketchUpUrl: uploadSkpFileBlobUrl,
-                        }, showToast)}
-                        className="px-2.5 py-1.5 bg-[#F7F6F2] hover:bg-[#A58A60] hover:text-white border border-[#D9D1C5] rounded text-[11px] font-medium text-[#242424] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                        title="Baixar arquivo .SKP de teste agora"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Testar Download</span>
-                      </button>
-
-                      <label className="px-2.5 py-1.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded text-[11px] font-medium cursor-pointer transition-colors shadow-xs flex items-center justify-center gap-1.5">
-                        <Upload className="w-3.5 h-3.5 text-[#A58A60]" />
-                        <span>Upload .SKP</span>
-                        <input
-                          type="file"
-                          accept=".skp"
-                          onChange={handleFileUploadSKP}
-                          className="hidden"
-                        />
-                      </label>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUpload3dModalOpen(false);
-                          setCurrentView('admin-converter');
-                        }}
-                        className="px-2.5 py-1.5 bg-[#FAF8F5] hover:bg-[#F2EDE4] border border-[#A58A60]/60 text-[#A58A60] hover:text-[#242424] rounded text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                        title="Abrir página dedicada do conversor SKP → GLB"
-                      >
-                        <Box className="w-3.5 h-3.5 text-[#A58A60]" />
-                        <span>Conversor 3D</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Conversion feedback banner */}
-                {conversionFeedback && (
-                  <div className={`p-3 rounded-lg border text-xs space-y-1.5 ${
-                    conversionFeedback.type === 'success'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                      : conversionFeedback.type === 'warning'
-                      ? 'bg-amber-50 border-amber-200 text-amber-950'
-                      : 'bg-red-50 border-red-200 text-red-900'
-                  }`}>
-                    <div className="flex items-center justify-between font-semibold">
-                      <span className="flex items-center gap-1.5">
-                        {conversionFeedback.type === 'success' ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-700" />
-                        ) : (
-                          <AlertCircle className="w-3.5 h-3.5 text-amber-700" />
-                        )}
-                        {conversionFeedback.title}
-                      </span>
-                      <button 
-                        type="button" 
-                        onClick={() => setConversionFeedback(null)}
-                        className="text-[10px] text-gray-500 hover:text-black cursor-pointer"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                    <p className="text-[11px] leading-relaxed">
-                      {conversionFeedback.message}
-                    </p>
-                    {conversionFeedback.suggestion && (
-                      <div className="p-2.5 bg-white/80 rounded border border-[#D9D1C5]/60 text-[11px] text-[#242424] space-y-1">
-                        <strong className="block text-[10px] uppercase tracking-wider text-[#A58A60]">Instrução / Alternativa:</strong>
-                        <p className="leading-relaxed">{conversionFeedback.suggestion}</p>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-2 text-[11px]">
-                  <div>
-                    <label className="block text-[#77746F] font-medium mb-1">Nome de Exibição (.skp)</label>
-                    <input
-                      type="text"
-                      value={uploadSkpFileName}
-                      onChange={(e) => setUploadSkpFileName(e.target.value)}
-                      placeholder="ORO_Movel_2026.skp"
-                      className="w-full p-2 bg-white border border-[#D9D1C5] rounded font-mono text-xs text-[#242424]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[#77746F] font-medium mb-1">Tamanho Registrado</label>
-                    <input
-                      type="text"
-                      value={uploadSkpFileSize}
-                      onChange={(e) => setUploadSkpFileSize(e.target.value)}
-                      placeholder="12.4 MB"
-                      className="w-full p-2 bg-white border border-[#D9D1C5] rounded font-mono text-xs text-[#242424]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {uploadUrlInput && (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-900 flex items-center justify-between">
-                  <span>Modelo 3D pronto para vinculação. Teste a prévia antes de salvar.</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleOpen3dPreview({
-                        ...uploadTargetProduct,
-                        model_3d_url: uploadUrlInput,
-                        model_3d_format: uploadFormatInput,
-                        model_3d_status: 'ready'
-                      });
-                    }}
-                    className="font-semibold underline ml-2 cursor-pointer"
-                  >
-                    Ver Prévia 3D →
-                  </button>
-                </div>
-              )}
-
-              </div>
-
-              {/* Modal Footer (Fixed at bottom) */}
-              <div className="p-4 border-t border-[#D9D1C5]/60 bg-[#FAF8F5] flex items-center justify-end gap-3 shrink-0 rounded-b-xl">
-                <button
-                  type="button"
-                  onClick={() => setUpload3dModalOpen(false)}
-                  className="px-4 py-2 text-xs text-[#77746F] hover:text-[#242424] hover:bg-white rounded border border-transparent hover:border-[#D9D1C5] transition-colors cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider rounded font-medium transition-colors cursor-pointer shadow-xs"
-                >
-                  Confirmar e Salvar Ativos (3D & .SKP)
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
@@ -3401,7 +2979,6 @@ export const AdminPanel: React.FC = () => {
                   >
                     <option value="architect">Arquiteto</option>
                     <option value="sales">Vendedor</option>
-                    <option value="admin">Administrador</option>
                   </select>
                 </div>
               </div>

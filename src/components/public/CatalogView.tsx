@@ -1,7 +1,10 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
-import { ProductCategory } from '../../types/index.ts';
+import { Product, ProductCategory } from '../../types/index.ts';
 import { filterProducts } from '../../utils/calculations.ts';
+import { apiClient } from '../../lib/apiClient.ts';
+import { getThumbnailUrl } from '../../lib/imageUtils.ts';
+import { PaginationBar } from '../common/PaginationBar.tsx';
 import { 
   Search, 
   SlidersHorizontal, 
@@ -11,7 +14,8 @@ import {
   X, 
   Check,
   Box,
-  BookOpen
+  BookOpen,
+  Loader2
 } from 'lucide-react';
 
 export const CatalogView: React.FC = () => {
@@ -40,6 +44,17 @@ export const CatalogView: React.FC = () => {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [sortBy, setSortBy] = useState<'featured' | 'name-asc' | 'name-desc' | 'price-asc' | 'price-desc'>('featured');
 
+  // Pagination state (server-side)
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
+  const [pagedProducts, setPagedProducts] = useState<Product[] | null>(null);
+  const [totalItems, setTotalItems] = useState<number>(0);
+  const [totalPages, setTotalPages] = useState<number>(1);
+  const [serverCategoryCounts, setServerCategoryCounts] = useState<Record<string, number> | null>(null);
+  const [serverTotalPublished, setServerTotalPublished] = useState<number | null>(null);
+  const [isLoadingPage, setIsLoadingPage] = useState<boolean>(false);
+  const gridTopRef = useRef<HTMLDivElement | null>(null);
+
   // Check if a category was pre-selected from homepage
   useEffect(() => {
     const savedCat = sessionStorage.getItem('oro_selected_category');
@@ -49,7 +64,65 @@ export const CatalogView: React.FC = () => {
     }
   }, []);
 
-  const filteredProducts = useMemo(() => {
+  // Reset to page 1 whenever filters, sorting, or page size change
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, selectedCategory, selectedEnvironment, selectedStyle, selectedManufacturer, onlyInStock, sortBy, pageSize]);
+
+  // Fetch paginated products from server
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setIsLoadingPage(true);
+      try {
+        const res = await apiClient.getProductsPaginated({
+          page,
+          limit: pageSize,
+          q: searchQuery.trim() || undefined,
+          category: selectedCategory,
+          environment: selectedEnvironment,
+          style: selectedStyle,
+          manufacturerId: selectedManufacturer,
+          onlyInStock,
+          sort: sortBy,
+        });
+        if (!active) return;
+        setPagedProducts(res.products);
+        setTotalItems(res.total);
+        setTotalPages(res.totalPages);
+        if (res.page !== page) {
+          setPage(res.page);
+        }
+        setServerCategoryCounts(res.categoryCounts);
+        setServerTotalPublished(res.totalPublished);
+      } catch {
+        if (!active) return;
+        setPagedProducts(null);
+      } finally {
+        if (active) setIsLoadingPage(false);
+      }
+    }, searchQuery.trim() ? 220 : 0);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [
+    page,
+    pageSize,
+    searchQuery,
+    selectedCategory,
+    selectedEnvironment,
+    selectedStyle,
+    selectedManufacturer,
+    onlyInStock,
+    sortBy,
+    currentUser?.id,
+    products.length,
+  ]);
+
+  // Fallback client-side filtering (only used before first server response or if backend unavailable)
+  const fallbackFiltered = useMemo(() => {
     const list = filterProducts(products, {
       searchQuery,
       category: selectedCategory,
@@ -72,6 +145,25 @@ export const CatalogView: React.FC = () => {
     return list;
   }, [products, searchQuery, selectedCategory, selectedEnvironment, selectedStyle, selectedManufacturer, onlyInStock, sortBy]);
 
+  const displayedProducts = useMemo(() => {
+    if (pagedProducts !== null) return pagedProducts;
+    const start = (page - 1) * pageSize;
+    return fallbackFiltered.slice(start, start + pageSize);
+  }, [pagedProducts, fallbackFiltered, page, pageSize]);
+
+  const effectiveTotalItems = pagedProducts !== null ? totalItems : fallbackFiltered.length;
+  const effectiveTotalPages =
+    pagedProducts !== null ? totalPages : Math.max(1, Math.ceil(fallbackFiltered.length / pageSize));
+
+  const handlePageChange = (nextPage: number) => {
+    setPage(nextPage);
+    if (gridTopRef.current) {
+      gridTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const closeMobileFilters = () => setMobileFiltersOpen(false);
 
   const resetFilters = () => {
@@ -82,6 +174,7 @@ export const CatalogView: React.FC = () => {
     setSelectedManufacturer('all');
     setOnlyInStock(false);
     setSortBy('featured');
+    setPage(1);
     closeMobileFilters();
   };
 
@@ -94,8 +187,9 @@ export const CatalogView: React.FC = () => {
     onlyInStock;
 
   const countForCategory = (catId: string) =>
-    products.filter((p) => p.published && p.category === catId).length;
-  const totalPublishedCount = products.filter((p) => p.published).length;
+    serverCategoryCounts ? (serverCategoryCounts[catId] ?? 0) : products.filter((p) => p.published && p.category === catId).length;
+  const totalPublishedCount =
+    serverTotalPublished !== null ? serverTotalPublished : products.filter((p) => p.published).length;
 
   const environments = [
     { id: 'all', label: 'Todos os Ambientes' },
@@ -364,20 +458,24 @@ export const CatalogView: React.FC = () => {
                 onClick={closeMobileFilters}
                 className="w-full py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded transition-colors cursor-pointer"
               >
-                Ver {filteredProducts.length} {filteredProducts.length === 1 ? 'peça encontrada' : 'peças encontradas'}
+                Ver {effectiveTotalItems} {effectiveTotalItems === 1 ? 'peça encontrada' : 'peças encontradas'}
               </button>
             </div>
           </aside>
 
           {/* RIGHT MAIN AREA: Counter & Product Grid */}
-          <div className="flex-1 min-w-0 space-y-6 w-full">
+          <div ref={gridTopRef} className="flex-1 min-w-0 space-y-6 w-full scroll-mt-24">
             {/* Results counter and comparison indicator */}
             <div className="flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-[#5A5752] bg-white px-4 py-3.5 rounded border border-[#D9D1C5]/50">
-              <div>
-                Exibindo <span className="font-semibold text-[#242424]">{filteredProducts.length}</span>{' '}
-                {filteredProducts.length === 1 ? 'peça de mobiliário' : 'peças de mobiliário'}
+              <div className="flex items-center gap-2">
+                <span>
+                  Exibindo <span className="font-semibold text-[#242424]">{displayedProducts.length}</span> de{' '}
+                  <span className="font-semibold text-[#242424]">{effectiveTotalItems}</span>{' '}
+                  {effectiveTotalItems === 1 ? 'peça de mobiliário' : 'peças de mobiliário'}
+                </span>
+                {isLoadingPage && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A58A60]" />}
               </div>
-              {currentUser && comparatorIds.length > 0 && (
+              {comparatorIds.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2.5">
                   <span className="flex items-center gap-1.5 text-[#242424]">
                     <Scale className="w-3.5 h-3.5 text-[#A58A60]" />
@@ -411,11 +509,11 @@ export const CatalogView: React.FC = () => {
             </div>
 
             {/* Product Grid */}
-            {filteredProducts.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
-                {filteredProducts.map((product) => {
+            {displayedProducts.length > 0 ? (
+              <div className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6 transition-opacity duration-200 ${isLoadingPage ? 'opacity-65' : 'opacity-100'}`}>
+                {displayedProducts.map((product) => {
                   const favorite = isFavorite(product.id);
-                  const inCompare = Boolean(currentUser) && comparatorIds.includes(product.id);
+                  const inCompare = comparatorIds.includes(product.id);
                   const category = categories.find((c) => c.id === product.category);
 
                   return (
@@ -433,8 +531,10 @@ export const CatalogView: React.FC = () => {
                         className="relative aspect-[4/3] bg-[#EFECE6] overflow-hidden cursor-pointer"
                       >
                         <img
-                          src={product.images[0]}
+                          src={getThumbnailUrl(product.images[0], 'card')}
                           alt={product.name}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                         />
@@ -580,6 +680,11 @@ export const CatalogView: React.FC = () => {
                   );
                 })}
               </div>
+            ) : isLoadingPage ? (
+              <div className="py-20 flex flex-col items-center justify-center gap-3 text-sm text-[#5A5752] bg-white rounded border border-[#D9D1C5]/50">
+                <Loader2 className="w-6 h-6 animate-spin text-[#A58A60]" />
+                <span>Carregando coleção...</span>
+              </div>
             ) : (
               <div className="bg-white border border-[#D9D1C5]/40 rounded p-12 text-center space-y-4">
                 <h3 className="font-serif text-2xl text-[#242424]">Nenhuma peça encontrada</h3>
@@ -594,6 +699,22 @@ export const CatalogView: React.FC = () => {
                 </button>
               </div>
             )}
+
+            {/* Pagination Footer */}
+            <PaginationBar
+              page={page}
+              totalPages={effectiveTotalPages}
+              totalItems={effectiveTotalItems}
+              pageSize={pageSize}
+              itemLabelSingular="peça"
+              itemLabelPlural="peças"
+              onPageChange={handlePageChange}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+              pageSizeOptions={[12, 24, 48]}
+            />
           </div>
         </div>
       </div>

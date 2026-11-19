@@ -23,7 +23,6 @@ export const SkpConverterView: React.FC = () => {
   const { 
     currentUser, 
     setCurrentView, 
-    switchDemoRole, 
     products, 
     updateProduct, 
     showToast 
@@ -205,30 +204,49 @@ export const SkpConverterView: React.FC = () => {
     }
   };
 
+  if (!isAdmin) {
+    return (
+      <div className="py-20 lg:py-28 bg-[#F7F6F2] min-h-[75vh] px-6 flex items-center justify-center">
+        <div className="max-w-md w-full bg-white p-8 lg:p-10 rounded border border-[#D9D1C5]/80 shadow-xs text-center space-y-6">
+          <div className="w-14 h-14 rounded-full bg-[#242424] text-[#A58A60] flex items-center justify-center mx-auto">
+            <Shield className="w-6 h-6" />
+          </div>
+
+          <div className="space-y-2">
+            <span className="text-[11px] uppercase tracking-[0.25em] text-[#8C734B] font-semibold">
+              Área Restrita
+            </span>
+            <h1 className="font-serif text-2xl sm:text-3xl text-[#242424] font-normal">
+              Acesso Exclusivo do Administrador
+            </h1>
+            <p className="text-sm text-[#5A5752] leading-relaxed">
+              A ferramenta de conversão 3D (.SKP para .GLB) é restrita à conta oficial de administração da ORO CASA.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setCurrentView('login')}
+              className="w-full sm:w-auto px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded transition-colors cursor-pointer"
+            >
+              Entrar como Administrador
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentView('home')}
+              className="w-full sm:w-auto px-5 py-2.5 border border-[#D9D1C5] hover:bg-[#F7F6F2] text-[#242424] text-xs uppercase tracking-wider font-medium rounded transition-colors cursor-pointer"
+            >
+              Voltar ao Início
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-4xl mx-auto px-6 py-10 space-y-8 animate-in fade-in duration-300">
-      {/* Admin Access Banner (if not logged in as admin) */}
-      {!isAdmin && (
-        <div className="bg-amber-50 border border-amber-300 rounded p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <AlertCircle className="w-5 h-5 text-amber-700 shrink-0" />
-            <div>
-              <p className="text-xs font-semibold text-amber-900">
-                Acesso Restrito ao Perfil Administrador
-              </p>
-              <p className="text-[11px] text-amber-800">
-                A ferramenta de conversão 3D e integração com a API é restrita a administradores da ORO CASA.
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => switchDemoRole('admin')}
-            className="px-4 py-2 bg-[#242424] text-white hover:bg-[#A58A60] rounded text-xs uppercase tracking-wider font-medium shrink-0 cursor-pointer transition-colors"
-          >
-            Acessar como Admin (Henrique Valente)
-          </button>
-        </div>
-      )}
 
       {/* Top Header & Navigation */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D9D1C5]/60 pb-6">

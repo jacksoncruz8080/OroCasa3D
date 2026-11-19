@@ -27,11 +27,10 @@ import { LibrariesExploreView } from './components/libraries/LibrariesExploreVie
 import { LibraryDetailView } from './components/libraries/LibraryDetailView.tsx';
 import { AddToLibraryModal } from './components/libraries/AddToLibraryModal.tsx';
 import { MyAccountView } from './components/account/MyAccountView.tsx';
-import { Check, Shield, UserCheck, X } from 'lucide-react';
-import { UserRole } from './types/index.ts';
+import { Check, X } from 'lucide-react';
 
 const AppContent: React.FC = () => {
-  const { currentView, setCurrentView, currentUser, switchDemoRole, toastMessage, dismissToast } = useApp();
+  const { currentView, toastMessage, dismissToast } = useApp();
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F6F2] text-[#242424] selection:bg-[#D9D1C5]">
@@ -130,56 +129,6 @@ const AppContent: React.FC = () => {
       {/* Footer (Hidden on formal quote printing) */}
       <div className="print:hidden">
         <Footer />
-      </div>
-
-      {/* Discrete Floating Role Switcher for Demonstration & Testing */}
-      <div className="print:hidden fixed bottom-4 right-4 z-50 bg-[#242424]/95 text-white p-2.5 rounded-lg shadow-xl border border-[#383838] backdrop-blur-md text-xs flex items-center gap-3">
-        <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-[#D9D1C5] font-light border-r border-white/20 pr-3">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#A58A60]" />
-          <span>Perfil Ativo: <strong className="text-white font-medium capitalize">{currentUser ? currentUser.role : 'Visitante'}</strong></span>
-        </div>
-
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => switchDemoRole('guest')}
-            className={`px-2.5 py-1 rounded text-[11px] transition-colors cursor-pointer ${
-              !currentUser ? 'bg-[#A58A60] text-white font-medium' : 'hover:bg-white/10 text-white/80'
-            }`}
-            title="Navegar como Visitante Público (Sem preços)"
-          >
-            Visitante
-          </button>
-
-          <button
-            onClick={() => switchDemoRole('architect')}
-            className={`px-2.5 py-1 rounded text-[11px] transition-colors cursor-pointer ${
-              currentUser?.role === 'architect' ? 'bg-[#A58A60] text-white font-medium' : 'hover:bg-white/10 text-white/80'
-            }`}
-            title="Navegar como Arquiteto (Preços, Projetos, 3D, Orçamentos)"
-          >
-            Arquiteto
-          </button>
-
-          <button
-            onClick={() => switchDemoRole('sales')}
-            className={`px-2.5 py-1 rounded text-[11px] transition-colors cursor-pointer ${
-              currentUser?.role === 'sales' ? 'bg-[#A58A60] text-white font-medium' : 'hover:bg-white/10 text-white/80'
-            }`}
-            title="Navegar como Vendedor ORO CASA"
-          >
-            Vendedor
-          </button>
-
-          <button
-            onClick={() => switchDemoRole('admin')}
-            className={`px-2.5 py-1 rounded text-[11px] transition-colors cursor-pointer ${
-              currentUser?.role === 'admin' ? 'bg-[#A58A60] text-white font-medium' : 'hover:bg-white/10 text-white/80'
-            }`}
-            title="Painel Administrativo Completo"
-          >
-            Admin
-          </button>
-        </div>
       </div>
 
       {/* Global Add To Library Modal */}

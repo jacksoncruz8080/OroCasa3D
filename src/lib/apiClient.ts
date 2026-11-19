@@ -1,4 +1,4 @@
-import type { Library, LibraryVisibility, Product, ProfessionalType, UserProfile, UserRole } from '../types/index.ts';
+import type { AvatarPosition, Library, LibraryVisibility, Product, ProfessionalType, UserProfile } from '../types/index.ts';
 
 const TOKEN_STORAGE_KEY = 'oro_casa_session_token';
 
@@ -66,6 +66,7 @@ export const apiClient = {
     city?: string;
     state?: string;
     photoUrl?: string;
+    photoPosition?: AvatarPosition | null;
   }): Promise<{ success: boolean; user: UserProfile }> {
     return apiRequest('/api/auth/me', {
       method: 'PATCH',
@@ -149,15 +150,6 @@ export const apiClient = {
     return res;
   },
 
-  async switchDemoRole(role: UserRole): Promise<{ success: boolean; token: string | null; user: UserProfile | null }> {
-    const res = await apiRequest<{ success: boolean; token: string | null; user: UserProfile | null }>('/api/auth/demo-switch', {
-      method: 'POST',
-      body: JSON.stringify({ role }),
-    });
-    setStoredSessionToken(res.token || null);
-    return res;
-  },
-
   async logout(): Promise<void> {
     await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setStoredSessionToken(null);
@@ -166,6 +158,38 @@ export const apiClient = {
   // Products
   async getProducts(): Promise<{ products: Product[] }> {
     return apiRequest('/api/products');
+  },
+
+  async getProductsPaginated(params: {
+    page?: number;
+    limit?: number;
+    q?: string;
+    category?: string;
+    environment?: string;
+    style?: string;
+    manufacturerId?: string;
+    onlyInStock?: boolean;
+    sort?: 'featured' | 'name-asc' | 'name-desc' | 'price-asc' | 'price-desc';
+  }): Promise<{
+    products: Product[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+    categoryCounts: Record<string, number>;
+    totalPublished: number;
+  }> {
+    const search = new URLSearchParams();
+    search.set('page', String(params.page || 1));
+    search.set('limit', String(params.limit || 12));
+    if (params.q?.trim()) search.set('q', params.q.trim());
+    if (params.category && params.category !== 'all') search.set('category', params.category);
+    if (params.environment && params.environment !== 'all') search.set('environment', params.environment);
+    if (params.style && params.style !== 'all') search.set('style', params.style);
+    if (params.manufacturerId && params.manufacturerId !== 'all') search.set('manufacturerId', params.manufacturerId);
+    if (params.onlyInStock) search.set('onlyInStock', 'true');
+    if (params.sort) search.set('sort', params.sort);
+    return apiRequest(`/api/products?${search.toString()}`);
   },
 
   async createProduct(product: Omit<Product, 'id' | 'createdAt'>): Promise<{ success: boolean; product: Product }> {
@@ -196,12 +220,27 @@ export const apiClient = {
   },
 
   // Libraries
-  async getPublicLibraries(params?: { q?: string; professionalType?: 'all' | ProfessionalType }): Promise<{ libraries: Library[] }> {
+  async getPublicLibraries(params?: {
+    q?: string;
+    professionalType?: 'all' | ProfessionalType;
+    sort?: 'recent' | 'items-desc' | 'name-asc';
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    libraries: Library[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
     const search = new URLSearchParams();
     if (params?.q) search.set('q', params.q);
     if (params?.professionalType && params.professionalType !== 'all') {
       search.set('professionalType', params.professionalType);
     }
+    if (params?.sort) search.set('sort', params.sort);
+    if (params?.page !== undefined) search.set('page', String(params.page));
+    if (params?.limit !== undefined) search.set('limit', String(params.limit));
     const qs = search.toString();
     return apiRequest(`/api/libraries/public${qs ? `?${qs}` : ''}`);
   },
@@ -218,8 +257,11 @@ export const apiClient = {
     name: string;
     description: string;
     coverImage: string;
+    ownerPhotoUrl?: string | null;
+    ownerPhotoPosition?: AvatarPosition | null;
+    applyPhotoToProfile?: boolean;
     visibility: LibraryVisibility;
-  }): Promise<{ success: boolean; library: Library }> {
+  }): Promise<{ success: boolean; library: Library; user?: UserProfile }> {
     return apiRequest('/api/libraries', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -232,9 +274,12 @@ export const apiClient = {
       name: string;
       description: string;
       coverImage: string;
+      ownerPhotoUrl: string | null;
+      ownerPhotoPosition: AvatarPosition | null;
+      applyPhotoToProfile: boolean;
       visibility: LibraryVisibility;
     }>
-  ): Promise<{ success: boolean; library: Library }> {
+  ): Promise<{ success: boolean; library: Library; user?: UserProfile }> {
     return apiRequest(`/api/libraries/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(updates),
@@ -264,6 +309,28 @@ export const apiClient = {
     return apiRequest(`/api/libraries/${encodeURIComponent(libraryId)}/products/reorder`, {
       method: 'PUT',
       body: JSON.stringify({ productIds }),
+    });
+  },
+
+  async copyLibrary(
+    sourceLibraryId: string,
+    payload: {
+      mode: 'new' | 'existing';
+      targetLibraryId?: string;
+      name?: string;
+      description?: string;
+      visibility?: LibraryVisibility;
+    }
+  ): Promise<{
+    success: boolean;
+    mode: 'new' | 'existing';
+    addedCount: number;
+    skippedCount: number;
+    library: Library;
+  }> {
+    return apiRequest(`/api/libraries/${encodeURIComponent(sourceLibraryId)}/copy`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 };

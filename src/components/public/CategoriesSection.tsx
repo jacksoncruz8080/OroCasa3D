@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ProductCategory } from '../../types/index.ts';
+import { getThumbnailUrl } from '../../lib/imageUtils.ts';
 
 export const CategoriesSection: React.FC = () => {
   const { categories, setCurrentView } = useApp();
@@ -112,8 +113,10 @@ export const CategoriesSection: React.FC = () => {
             >
               {cat.image && (
                 <img
-                  src={cat.image}
+                  src={getThumbnailUrl(cat.image, 'card')}
                   alt={cat.name}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-center filter brightness-[0.9] group-hover:scale-105 group-hover:brightness-[0.98] transition-all duration-700"
                 />

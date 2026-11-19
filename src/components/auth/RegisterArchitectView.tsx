@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
-import { ArrowLeft, Check, ShieldCheck, Sparkles, Building2, User, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, Check, ShieldCheck, Building2, User, Eye, EyeOff } from 'lucide-react';
 import { OroCasaLogo } from '../common/OroCasaLogo.tsx';
 
 export const RegisterArchitectView: React.FC = () => {
-  const { registerArchitect, setCurrentView, setCurrentUser, showToast } = useApp();
+  const { registerArchitect, setCurrentView, showToast } = useApp();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -24,7 +24,6 @@ export const RegisterArchitectView: React.FC = () => {
   }, []);
 
   const [submitted, setSubmitted] = useState(false);
-  const [registeredUser, setRegisteredUser] = useState<any>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,25 +45,7 @@ export const RegisterArchitectView: React.FC = () => {
     };
 
     registerArchitect(newUser);
-    setRegisteredUser({
-      ...newUser,
-      id: `usr-arq-${Date.now()}`,
-      role: 'architect',
-      status: 'pending_approval',
-      createdAt: new Date().toISOString(),
-    });
     setSubmitted(true);
-  };
-
-  const handleInstantApprovalTest = () => {
-    if (!registeredUser) return;
-    const activeUser = {
-      ...registeredUser,
-      status: 'active' as const,
-    };
-    setCurrentUser(activeUser);
-    setCurrentView('portal-dashboard');
-    showToast(`Credencial liberada para testes: Bem-vindo(a), ${activeUser.name}!`);
   };
 
   return (
@@ -108,24 +89,6 @@ export const RegisterArchitectView: React.FC = () => {
               <p className="text-sm text-[#5A5752] max-w-md mx-auto leading-relaxed">
                 Recebemos os dados do seu escritório ({company || name}). Conforme a política de exclusividade ORO CASA, novos cadastros passam por validação administrativa do registro CAU/CREA. O prazo de retorno é de até 24 horas úteis.
               </p>
-            </div>
-
-            {/* Instant Demo Unlock */}
-            <div className="p-4 bg-[#F7F6F2] border border-[#D9D1C5] rounded max-w-md mx-auto space-y-3 text-left">
-              <div className="flex items-center gap-1.5 text-sm text-[#242424] font-semibold">
-                <Sparkles className="w-4 h-4 text-[#A58A60]" />
-                <span>Atalho de Avaliação para Demonstração</span>
-              </div>
-              <p className="text-xs text-[#5A5752]">
-                Deseja testar imediatamente as ferramentas profissionais com os dados recém-cadastrados sem aguardar a aprovação manual?
-              </p>
-              <button
-                type="button"
-                onClick={handleInstantApprovalTest}
-                className="w-full py-2.5 px-3 bg-[#A58A60] hover:bg-[#8C734B] text-white rounded text-xs uppercase tracking-wider font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Aprovar Imediatamente & Entrar no Portal</span>
-              </button>
             </div>
 
             <div className="pt-2 flex justify-center gap-3">

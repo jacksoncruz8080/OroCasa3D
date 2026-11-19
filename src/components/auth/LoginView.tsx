@@ -1,16 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import {
-  ArrowRight,
-  Shield,
-  Sparkles,
   Loader2,
   ArrowLeft,
   Compass,
   Briefcase,
   Eye,
   EyeOff,
-  ChevronDown,
   Mail,
   KeyRound,
   CheckCircle2,
@@ -22,7 +18,6 @@ type AuthScreenMode = 'main' | 'forgot' | 'reset';
 
 export const LoginView: React.FC = () => {
   const {
-    switchDemoRole,
     setCurrentView,
     loginWithGoogle,
     completeGoogleOnboarding,
@@ -47,7 +42,6 @@ export const LoginView: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [showDemoAccess, setShowDemoAccess] = useState(false);
 
   // Email + Password Registration state
   const [regName, setRegName] = useState('');
@@ -1040,71 +1034,6 @@ export const LoginView: React.FC = () => {
           </div>
         )}
 
-        {/* Collapsible Demo Fast Logins */}
-        <div className="pt-3 border-t border-[#F7F6F2]">
-          <button
-            type="button"
-            onClick={() => setShowDemoAccess((prev) => !prev)}
-            className="w-full py-2 px-3 bg-[#F7F6F2] hover:bg-[#EFECE6] rounded border border-[#D9D1C5]/60 text-xs font-medium text-[#5A5752] hover:text-[#242424] flex items-center justify-between transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#A58A60]" />
-              <span>Testar sem criar conta (Demonstração)</span>
-            </span>
-            <ChevronDown
-              className={`w-4 h-4 transition-transform ${showDemoAccess ? 'rotate-180' : ''}`}
-            />
-          </button>
-
-          {showDemoAccess && (
-            <div className="mt-3 bg-[#F7F6F2] p-4 rounded border border-[#D9D1C5]/60 space-y-2.5">
-              <p className="text-xs text-[#5A5752]">
-                Clique em um perfil abaixo para navegar imediatamente no sistema:
-              </p>
-              <button
-                type="button"
-                onClick={() => switchDemoRole('architect')}
-                className="w-full py-2.5 px-3 bg-white hover:bg-[#A58A60] hover:text-white border border-[#D9D1C5] rounded text-left text-sm text-[#242424] transition-colors flex items-center justify-between cursor-pointer group"
-              >
-                <div>
-                  <strong className="block font-medium">Camila Drummond</strong>
-                  <span className="text-xs text-[#5A5752] group-hover:text-white/90">
-                    Arquiteta (Bibliotecas, 3D & Tabela)
-                  </span>
-                </div>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => switchDemoRole('sales')}
-                className="w-full py-2.5 px-3 bg-white hover:bg-[#A58A60] hover:text-white border border-[#D9D1C5] rounded text-left text-sm text-[#242424] transition-colors flex items-center justify-between cursor-pointer group"
-              >
-                <div>
-                  <strong className="block font-medium">Lucas Santoro</strong>
-                  <span className="text-xs text-[#5A5752] group-hover:text-white/90">
-                    Vendedor / Consultor (Listas & Orçamentos)
-                  </span>
-                </div>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => switchDemoRole('admin')}
-                className="w-full py-2.5 px-3 bg-[#242424] hover:bg-[#A58A60] text-white rounded text-left text-sm transition-colors flex items-center justify-between cursor-pointer"
-              >
-                <div>
-                  <strong className="block font-medium">Henrique Valente</strong>
-                  <span className="text-xs text-[#EAE4DA]">
-                    Administrador Oficial (Catálogo Exclusivo)
-                  </span>
-                </div>
-                <Shield className="w-4 h-4 text-[#A58A60]" />
-              </button>
-            </div>
-          )}
-        </div>
       </div>
     </div>
   );

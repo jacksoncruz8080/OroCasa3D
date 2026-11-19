@@ -14,7 +14,6 @@ import {
   Box,
   BookOpen,
 } from 'lucide-react';
-import { UserRole } from '../../types/index.ts';
 import { OroCasaLogo } from '../common/OroCasaLogo.tsx';
 
 export const Navbar: React.FC = () => {
@@ -22,7 +21,6 @@ export const Navbar: React.FC = () => {
     currentView,
     setCurrentView,
     currentUser,
-    switchDemoRole,
     logout,
     favorites,
     comparatorIds,
@@ -30,7 +28,6 @@ export const Navbar: React.FC = () => {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
-  const [showDemoSwitcher, setShowDemoSwitcher] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -60,13 +57,6 @@ export const Navbar: React.FC = () => {
     { label: 'Sobre a Oro Casa', view: 'about' as const },
     { label: 'Contato', view: 'contact' as const },
   ];
-
-  const handleRoleSelect = (role: UserRole) => {
-    switchDemoRole(role);
-    setRoleDropdownOpen(false);
-    setShowDemoSwitcher(false);
-    setMobileMenuOpen(false);
-  };
 
   const navigateAndClose = (view: Parameters<typeof setCurrentView>[0]) => {
     setCurrentView(view);
@@ -118,7 +108,7 @@ export const Navbar: React.FC = () => {
 
         {/* Zone 3: Actions & Account Access */}
         <div className="hidden lg:flex items-center gap-3 shrink-0">
-          {currentUser && comparatorIds.length > 0 && (
+          {comparatorIds.length > 0 && (
             <button
               onClick={() => navigateAndClose('portal-comparator')}
               className="flex items-center gap-1.5 text-sm font-medium text-[#5A5752] hover:text-[#242424] px-2.5 py-1.5 rounded transition-colors cursor-pointer"
@@ -261,47 +251,8 @@ export const Navbar: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Collapsible Demo Switcher + Logout */}
+                  {/* Logout */}
                   <div className="pt-2 border-t border-[#F7F6F2] space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => setShowDemoSwitcher((prev) => !prev)}
-                      className="w-full text-left px-3 py-1.5 text-xs text-[#5A5752] hover:text-[#242424] hover:bg-[#F7F6F2] rounded flex items-center justify-between cursor-pointer"
-                    >
-                      <span>Trocar perfil de teste (Demo)</span>
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 transition-transform ${
-                          showDemoSwitcher ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
-
-                    {showDemoSwitcher && (
-                      <div className="bg-[#F7F6F2]/80 rounded p-1.5 space-y-1 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => handleRoleSelect('architect')}
-                          className="w-full text-left px-2.5 py-1.5 hover:bg-white rounded text-[#242424] cursor-pointer"
-                        >
-                          Arquiteto (Camila Drummond)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRoleSelect('sales')}
-                          className="w-full text-left px-2.5 py-1.5 hover:bg-white rounded text-[#242424] cursor-pointer"
-                        >
-                          Vendedor (Lucas Santoro)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRoleSelect('admin')}
-                          className="w-full text-left px-2.5 py-1.5 hover:bg-white rounded text-[#242424] cursor-pointer"
-                        >
-                          Administrador (Henrique Valente)
-                        </button>
-                      </div>
-                    )}
-
                     <button
                       type="button"
                       onClick={async () => {
@@ -460,6 +411,16 @@ export const Navbar: React.FC = () => {
               </div>
             ) : (
               <div className="flex flex-col gap-3">
+                {comparatorIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => navigateAndClose('portal-comparator')}
+                    className="w-full py-2.5 px-4 bg-white border border-[#D9D1C5] text-[#242424] rounded text-xs uppercase tracking-wider font-medium flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Scale className="w-4 h-4 text-[#A58A60]" />
+                    <span>Comparar ({comparatorIds.length})</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => navigateAndClose('login')}
@@ -468,29 +429,6 @@ export const Navbar: React.FC = () => {
                   <User className="w-4 h-4" />
                   <span>Entrar na Conta</span>
                 </button>
-
-                <div className="text-center pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowDemoSwitcher((prev) => !prev)}
-                    className="text-xs text-[#5A5752] hover:text-[#242424] underline cursor-pointer"
-                  >
-                    {showDemoSwitcher ? 'Ocultar contas de teste' : 'Testar sem criar conta (Demo)'}
-                  </button>
-                  {showDemoSwitcher && (
-                    <div className="flex justify-center gap-3 mt-2 text-xs font-medium">
-                      <button onClick={() => handleRoleSelect('architect')} className="underline text-[#8C734B] cursor-pointer">
-                        Arquiteto
-                      </button>
-                      <button onClick={() => handleRoleSelect('sales')} className="underline text-[#8C734B] cursor-pointer">
-                        Vendedor
-                      </button>
-                      <button onClick={() => handleRoleSelect('admin')} className="underline text-[#8C734B] cursor-pointer">
-                        Admin
-                      </button>
-                    </div>
-                  )}
-                </div>
               </div>
             )}
           </div>

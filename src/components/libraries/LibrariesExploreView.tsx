@@ -1,22 +1,25 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
-import { ProfessionalType } from '../../types/index.ts';
+import { Library, ProfessionalType } from '../../types/index.ts';
+import { apiClient } from '../../lib/apiClient.ts';
 import {
   ArrowRight,
   BookOpen,
   Briefcase,
   Compass,
+  Copy,
   Loader2,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { LibraryCover } from './LibraryCover.tsx';
+import { CopyLibraryModal } from './CopyLibraryModal.tsx';
+import { OwnerAvatar } from '../common/OwnerAvatar.tsx';
+import { PaginationBar } from '../common/PaginationBar.tsx';
 
 export const LibrariesExploreView: React.FC = () => {
   const {
-    publicLibraries,
-    isLibrariesLoading,
-    refreshPublicLibraries,
     navigateToLibrary,
     currentUser,
     setCurrentView,
@@ -27,31 +30,58 @@ export const LibrariesExploreView: React.FC = () => {
   const [sortBy, setSortBy] = useState<'recent' | 'items-desc' | 'name-asc'>('recent');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
+  // Server-side pagination state
+  const [libraries, setLibraries] = useState<Library[]>([]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
+  const [totalItems, setTotalItems] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [isLoading, setIsLoading] = useState(true);
+  const [libraryToCopy, setLibraryToCopy] = useState<Library | null>(null);
+  const listTopRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      refreshPublicLibraries({
-        q: searchQuery.trim() || undefined,
-        professionalType: professionalFilter,
-      });
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [searchQuery, professionalFilter, refreshPublicLibraries]);
+    setPage(1);
+  }, [searchQuery, professionalFilter, sortBy, pageSize]);
 
-  const sortedLibraries = useMemo(() => {
-    const list = [...publicLibraries];
-    if (sortBy === 'items-desc') {
-      list.sort((a, b) => b.productCount - a.productCount);
-    } else if (sortBy === 'name-asc') {
-      list.sort((a, b) => a.name.localeCompare(b.name));
-    } else {
-      list.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-    }
-    return list;
-  }, [publicLibraries, sortBy]);
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setIsLoading(true);
+      try {
+        const res = await apiClient.getPublicLibraries({
+          q: searchQuery.trim() || undefined,
+          professionalType: professionalFilter,
+          sort: sortBy,
+          page,
+          limit: pageSize,
+        });
+        if (!active) return;
+        setLibraries(res.libraries || []);
+        setTotalItems(res.total ?? (res.libraries?.length || 0));
+        setTotalPages(res.totalPages ?? 1);
+        if (res.page && res.page !== page) {
+          setPage(res.page);
+        }
+      } catch {
+        if (!active) return;
+        setLibraries([]);
+        setTotalItems(0);
+        setTotalPages(1);
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    }, searchQuery.trim() ? 200 : 0);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, professionalFilter, sortBy, page, pageSize, currentUser?.id]);
 
   const hasActiveFilters = searchQuery.trim() !== '' || professionalFilter !== 'all' || sortBy !== 'recent';
 
@@ -59,16 +89,18 @@ export const LibrariesExploreView: React.FC = () => {
     setSearchQuery('');
     setProfessionalFilter('all');
     setSortBy('recent');
+    setPage(1);
     setMobileFiltersOpen(false);
   };
 
-  const getInitials = (name: string) =>
-    name
-      .split(' ')
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase() || '')
-      .join('');
+  const handlePageChange = (nextPage: number) => {
+    setPage(nextPage);
+    if (listTopRef.current) {
+      listTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   return (
     <div className="py-6 lg:py-8 bg-[#F7F6F2] min-h-screen">
@@ -265,11 +297,15 @@ export const LibrariesExploreView: React.FC = () => {
           </aside>
 
           {/* RIGHT MAIN AREA: Summary + Public Libraries Grid */}
-          <div className="flex-1 min-w-0 space-y-6 w-full">
+          <div ref={listTopRef} className="flex-1 min-w-0 space-y-6 w-full scroll-mt-24">
             <div className="flex items-center justify-between text-sm text-[#5A5752] bg-white px-4 py-3 rounded border border-[#D9D1C5]/50">
-              <div>
-                Exibindo <span className="font-semibold text-[#242424]">{sortedLibraries.length}</span>{' '}
-                {sortedLibraries.length === 1 ? 'biblioteca pública' : 'bibliotecas públicas'}
+              <div className="flex items-center gap-2">
+                <span>
+                  Exibindo <span className="font-semibold text-[#242424]">{libraries.length}</span> de{' '}
+                  <span className="font-semibold text-[#242424]">{totalItems}</span>{' '}
+                  {totalItems === 1 ? 'biblioteca pública' : 'bibliotecas públicas'}
+                </span>
+                {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A58A60]" />}
               </div>
               {professionalFilter !== 'all' && (
                 <span className="text-[#8C734B] font-medium">
@@ -278,14 +314,14 @@ export const LibrariesExploreView: React.FC = () => {
               )}
             </div>
 
-            {isLibrariesLoading ? (
+            {isLoading && libraries.length === 0 ? (
               <div className="py-20 flex flex-col items-center justify-center gap-3 text-sm text-[#5A5752] bg-white rounded border border-[#D9D1C5]/50">
                 <Loader2 className="w-6 h-6 animate-spin text-[#A58A60]" />
                 <span>Carregando bibliotecas públicas...</span>
               </div>
-            ) : sortedLibraries.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-                {sortedLibraries.map((lib) => {
+            ) : libraries.length > 0 ? (
+              <div className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 transition-opacity duration-200 ${isLoading ? 'opacity-65' : 'opacity-100'}`}>
+                {libraries.map((lib) => {
                   const ownerName = lib.owner?.name || 'Profissional ORO CASA';
                   const profileLabel = lib.owner?.professionalType === 'seller' ? 'Vendedor' : 'Arquiteto';
 
@@ -297,11 +333,12 @@ export const LibrariesExploreView: React.FC = () => {
                     >
                       {/* Cover Image */}
                       <div className="relative aspect-[16/10] bg-[#EFECE6] overflow-hidden">
-                        <img
-                          src={lib.coverImage}
+                        <LibraryCover
+                          coverImage={lib.coverImage}
+                          previewImages={lib.previewImages}
+                          ownerName={ownerName}
                           alt={lib.name}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          hoverZoom
                         />
                         <div className="absolute bottom-3 left-3 bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-xs text-xs uppercase tracking-wider font-medium text-[#242424] shadow-xs">
                           {lib.productCount} {lib.productCount === 1 ? 'móvel' : 'móveis'}
@@ -313,20 +350,12 @@ export const LibrariesExploreView: React.FC = () => {
                         <div className="space-y-3">
                           {/* Owner Info */}
                           <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-[#EFECE6] border border-[#D9D1C5] overflow-hidden flex items-center justify-center shrink-0">
-                              {lib.owner?.photoUrl ? (
-                                <img
-                                  src={lib.owner.photoUrl}
-                                  alt={ownerName}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <span className="text-xs font-serif text-[#242424] font-semibold">
-                                  {getInitials(ownerName)}
-                                </span>
-                              )}
-                            </div>
+                            <OwnerAvatar
+                              name={ownerName}
+                              photoUrl={lib.owner?.photoUrl}
+                              photoPosition={lib.owner?.photoPosition}
+                              size="sm"
+                            />
                             <div className="min-w-0">
                               <div className="text-sm font-medium text-[#242424] truncate">{ownerName}</div>
                               <div className="text-xs uppercase tracking-wider text-[#8C734B] font-medium">
@@ -350,10 +379,25 @@ export const LibrariesExploreView: React.FC = () => {
                         </div>
 
                         {/* Action Footer */}
-                        <div className="pt-4 border-t border-[#F7F6F2] flex items-center justify-between text-xs">
-                          <span className="text-[#5A5752]">
-                            {lib.productCount} {lib.productCount === 1 ? 'móvel selecionado' : 'móveis selecionados'}
-                          </span>
+                        <div className="pt-4 border-t border-[#F7F6F2] flex items-center justify-between gap-2 text-xs">
+                          {currentUser && lib.userId !== currentUser.id ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setLibraryToCopy(lib);
+                              }}
+                              className="px-2.5 py-1.5 rounded border border-[#D9D1C5] bg-[#F7F6F2] hover:border-[#A58A60] hover:bg-[#EFECE6] text-[#242424] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                              title="Copiar esta biblioteca para a sua conta"
+                            >
+                              <Copy className="w-3.5 h-3.5 text-[#8C734B]" />
+                              <span>Copiar</span>
+                            </button>
+                          ) : (
+                            <span className="text-[#5A5752]">
+                              {lib.productCount} {lib.productCount === 1 ? 'móvel selecionado' : 'móveis selecionados'}
+                            </span>
+                          )}
                           <span className="text-[#242424] font-semibold flex items-center gap-1.5 group-hover:text-[#8C734B] transition-colors">
                             <span>Abrir Biblioteca</span>
                             <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
@@ -382,9 +426,29 @@ export const LibrariesExploreView: React.FC = () => {
                 )}
               </div>
             )}
+
+            <PaginationBar
+              page={page}
+              totalPages={totalPages}
+              totalItems={totalItems}
+              pageSize={pageSize}
+              itemLabelSingular="biblioteca"
+              itemLabelPlural="bibliotecas"
+              onPageChange={handlePageChange}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+              pageSizeOptions={[12, 24, 36]}
+            />
           </div>
         </div>
       </div>
+
+      <CopyLibraryModal
+        sourceLibrary={libraryToCopy}
+        onClose={() => setLibraryToCopy(null)}
+      />
     </div>
   );
 };

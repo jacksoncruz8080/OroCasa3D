@@ -1,5 +1,7 @@
 export interface UploadResult {
   url: string;
+  thumbUrl?: string;
+  avatarThumbUrl?: string;
   provider: 'server';
   fileName: string;
   sizeBytes: number;
@@ -36,7 +38,8 @@ export async function upload3DAsset(
 }
 
 /**
- * Uploads a product or category image persistently to the server's disk storage (/uploads/images/...).
+ * Uploads a product, library cover, category or profile image persistently to the server's disk storage
+ * (/uploads/images/...) and automatically generates cached high-quality WebP thumbnails.
  */
 export async function uploadImageAsset(file: File): Promise<UploadResult> {
   const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -56,6 +59,8 @@ export async function uploadImageAsset(file: File): Promise<UploadResult> {
   const data = await res.json();
   return {
     url: data.url,
+    thumbUrl: data.thumbUrl,
+    avatarThumbUrl: data.avatarThumbUrl,
     provider: 'server',
     fileName: data.fileName || file.name,
     sizeBytes: file.size,

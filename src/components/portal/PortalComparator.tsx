@@ -1,17 +1,18 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext.tsx';
-import { X, Plus, Download, FolderPlus, ArrowLeft, Scale, Printer } from 'lucide-react';
+import { X, Plus, Download, ArrowLeft, Scale, Printer, Lock } from 'lucide-react';
 import { formatBRL, formatDimensions } from '../../utils/calculations.ts';
 import { downloadProductSkpFile } from '../3d/modelStore.ts';
+import { getThumbnailUrl } from '../../lib/imageUtils.ts';
 
 export const PortalComparator: React.FC = () => {
   const { 
+    currentUser,
     comparatorIds, 
     removeFromComparator, 
     clearComparator, 
     products, 
     categories, 
-    manufacturers, 
     navigateToProduct, 
     setCurrentView,
     showToast 
@@ -31,17 +32,19 @@ export const PortalComparator: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D9D1C5]/50 pb-4 print:border-none print:pb-0">
           <div className="space-y-1">
             <button
-              onClick={() => setCurrentView('portal-dashboard')}
+              onClick={() => setCurrentView(currentUser ? 'portal-dashboard' : 'catalog')}
               className="print:hidden flex items-center gap-1.5 text-sm text-[#5A5752] hover:text-[#242424] transition-colors mb-2 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Voltar à Área Inicial</span>
+              <span>{currentUser ? 'Voltar à Área Inicial' : 'Voltar para a Coleção'}</span>
             </button>
             <h1 className="font-serif text-3xl sm:text-4xl text-[#242424] font-normal tracking-tight">
               Comparador de Móveis
             </h1>
             <p className="text-sm text-[#5A5752]">
-              Compare até 4 móveis lado a lado para ver diferenças de medidas, materiais, acabamentos e preços.
+              {currentUser
+                ? 'Compare até 4 móveis lado a lado para ver diferenças de medidas, materiais, acabamentos e preços.'
+                : 'Compare até 4 móveis lado a lado para ver diferenças de medidas, materiais, acabamentos e prazos de entrega.'}
             </p>
           </div>
 
@@ -77,7 +80,9 @@ export const PortalComparator: React.FC = () => {
             <Scale className="w-10 h-10 text-[#A58A60] mx-auto opacity-80" />
             <h3 className="font-serif text-2xl text-[#242424]">Nenhum móvel selecionado para comparar</h3>
             <p className="text-sm text-[#5A5752] max-w-md mx-auto leading-relaxed">
-              Escolha até 4 móveis no catálogo para comparar medidas, tecidos, madeiras, prazos de entrega e preços lado a lado.
+              {currentUser
+                ? 'Escolha até 4 móveis no catálogo para comparar medidas, tecidos, madeiras, prazos de entrega e preços lado a lado.'
+                : 'Escolha até 4 móveis no catálogo para comparar medidas, tecidos, madeiras, acabamentos e prazos de entrega lado a lado.'}
             </p>
             <button
               onClick={() => setCurrentView('catalog')}
@@ -137,7 +142,7 @@ export const PortalComparator: React.FC = () => {
                         className="aspect-[4/3] rounded overflow-hidden bg-[#EFECE6] border border-[#D9D1C5]/40 cursor-pointer group"
                       >
                         <img
-                          src={p.images[0]}
+                          src={getThumbnailUrl(p.images[0], 'card')}
                           alt={p.name}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -154,8 +159,26 @@ export const PortalComparator: React.FC = () => {
                 <tr>
                   <td className="p-4 font-semibold text-[#5A5752] bg-[#F7F6F2]/30 text-xs uppercase tracking-wider">Valor Tabela</td>
                   {comparedProducts.map((p) => (
-                    <td key={p.id} className="p-4 font-mono font-semibold text-[#242424] text-sm tabular-nums">
-                      {formatBRL(p.price)}
+                    <td key={p.id} className="p-4 text-sm">
+                      {currentUser ? (
+                        <span className="font-mono font-semibold text-[#242424] tabular-nums">
+                          {formatBRL(p.price)}
+                        </span>
+                      ) : (
+                        <div className="space-y-1">
+                          <div className="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider font-semibold text-[#8C734B]">
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>Sob Consulta</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setCurrentView('login')}
+                            className="print:hidden block text-xs text-[#5A5752] hover:text-[#242424] underline cursor-pointer"
+                          >
+                            Entrar para ver valores
+                          </button>
+                        </div>
+                      )}
                     </td>
                   ))}
                   {Array.from({ length: 4 - comparedProducts.length }).map((_, idx) => (
@@ -262,13 +285,15 @@ export const PortalComparator: React.FC = () => {
                       >
                         Ver Detalhes
                       </button>
-                      <button
-                        onClick={() => downloadProductSkpFile(p, showToast)}
-                        className="w-full py-2 border border-[#D9D1C5] hover:border-[#242424] text-xs text-[#242424] rounded flex items-center justify-center gap-1.5 transition-colors cursor-pointer font-medium"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Baixar SketchUp</span>
-                      </button>
+                      {currentUser && (
+                        <button
+                          onClick={() => downloadProductSkpFile(p, showToast)}
+                          className="w-full py-2 border border-[#D9D1C5] hover:border-[#242424] text-xs text-[#242424] rounded flex items-center justify-center gap-1.5 transition-colors cursor-pointer font-medium"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Baixar SketchUp</span>
+                        </button>
+                      )}
                     </td>
                   ))}
                   {Array.from({ length: 4 - comparedProducts.length }).map((_, idx) => (

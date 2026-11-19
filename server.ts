@@ -1,5 +1,6 @@
 import express from 'express';
 import type { Request, Response } from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -7,6 +8,11 @@ import dotenv from 'dotenv';
 import { getDb } from './server/db.ts';
 import { createAuthMiddleware } from './server/auth.ts';
 import { registerApiRoutes } from './server/routes.ts';
+import {
+  ensureThumbnail,
+  generateAllThumbnailsForUpload,
+  isValidThumbVariant,
+} from './server/imageProcessor.ts';
 
 dotenv.config();
 
@@ -22,13 +28,14 @@ const STORAGE_DIR = path.resolve(
   process.env.STORAGE_DIR || process.env.DISK_MOUNT_PATH || path.join(__dirname, 'storage')
 );
 const IMAGES_DIR = path.join(STORAGE_DIR, 'images');
+const THUMBS_DIR = path.join(IMAGES_DIR, 'thumbs');
 const MODELS_DIR = path.join(STORAGE_DIR, 'models');
 const BUNDLED_MODELS_DIR = path.resolve(__dirname, 'public/models');
 const BUNDLED_ASSETS_DIR = path.resolve(__dirname, 'public/assets');
 const BUNDLED_SRC_IMAGES_DIR = path.resolve(__dirname, 'src/assets/images');
 
 function ensureStorageDirs(): void {
-  for (const dir of [STORAGE_DIR, IMAGES_DIR, MODELS_DIR]) {
+  for (const dir of [STORAGE_DIR, IMAGES_DIR, THUMBS_DIR, MODELS_DIR]) {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
@@ -112,8 +119,8 @@ async function startServer(): Promise<void> {
     });
   });
 
-  // 1. Serve uploaded images from Persistent Disk (STORAGE_DIR/images)
-  app.get('/uploads/images/:fileName', (req: Request, res: Response) => {
+  // 1. Serve uploaded images from Persistent Disk (original or cached WebP thumbnail via ?variant=card|avatar)
+  app.get('/uploads/images/:fileName', async (req: Request, res: Response) => {
     const rawParam = Array.isArray(req.params.fileName) ? req.params.fileName[0] : req.params.fileName;
     const fileName = path.basename(rawParam || '');
     if (!fileName) {
@@ -122,23 +129,83 @@ async function startServer(): Promise<void> {
     }
 
     const diskPath = path.join(IMAGES_DIR, fileName);
-    if (fs.existsSync(diskPath) && fs.statSync(diskPath).isFile()) {
-      res.setHeader('Content-Type', getImageMimeType(fileName));
+    const bundledFallback = path.join(BUNDLED_ASSETS_DIR, fileName);
+    const sourcePath =
+      fs.existsSync(diskPath) && fs.statSync(diskPath).isFile()
+        ? diskPath
+        : fs.existsSync(bundledFallback) && fs.statSync(bundledFallback).isFile()
+          ? bundledFallback
+          : null;
+
+    if (!sourcePath) {
+      res.status(404).send('Image not found');
+      return;
+    }
+
+    const variant = req.query.variant;
+    if (isValidThumbVariant(variant)) {
+      const thumbPath = await ensureThumbnail(sourcePath, fileName, variant, THUMBS_DIR);
+      if (thumbPath && fs.existsSync(thumbPath)) {
+        res.setHeader('Content-Type', 'image/webp');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        fs.createReadStream(thumbPath).pipe(res);
+        return;
+      }
+    }
+
+    res.setHeader('Content-Type', getImageMimeType(fileName));
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    fs.createReadStream(sourcePath).pipe(res);
+  });
+
+  // 1b. Serve cached WebP thumbnails for local bundled assets (/src/assets/images/... or /assets/...)
+  app.get('/api/thumb', async (req: Request, res: Response) => {
+    const rawSrc = typeof req.query.src === 'string' ? req.query.src.trim() : '';
+    const variant = isValidThumbVariant(req.query.variant) ? req.query.variant : 'card';
+
+    if (!rawSrc) {
+      res.status(400).send('Missing src parameter');
+      return;
+    }
+
+    let resolvedSource: string | null = null;
+    if (rawSrc.startsWith('/src/assets/images/')) {
+      const rel = rawSrc.slice('/src/assets/images/'.length);
+      const candidate = path.resolve(BUNDLED_SRC_IMAGES_DIR, rel);
+      if (candidate.startsWith(BUNDLED_SRC_IMAGES_DIR + path.sep) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        resolvedSource = candidate;
+      }
+    } else if (rawSrc.startsWith('/assets/')) {
+      const rel = rawSrc.slice('/assets/'.length);
+      const candidate = path.resolve(BUNDLED_ASSETS_DIR, rel);
+      if (candidate.startsWith(BUNDLED_ASSETS_DIR + path.sep) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        resolvedSource = candidate;
+      }
+    }
+
+    if (!resolvedSource) {
+      res.status(404).send('Asset not found');
+      return;
+    }
+
+    const srcHash = crypto.createHash('sha1').update(rawSrc).digest('hex').slice(0, 12);
+    const cacheKey = `bundled_${srcHash}_${path.basename(resolvedSource)}`;
+    const thumbPath = await ensureThumbnail(resolvedSource, cacheKey, variant, THUMBS_DIR);
+
+    if (thumbPath && fs.existsSync(thumbPath)) {
+      res.setHeader('Content-Type', 'image/webp');
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.setHeader('Access-Control-Allow-Origin', '*');
-      fs.createReadStream(diskPath).pipe(res);
+      fs.createReadStream(thumbPath).pipe(res);
       return;
     }
 
-    const bundledFallback = path.join(BUNDLED_ASSETS_DIR, fileName);
-    if (fs.existsSync(bundledFallback) && fs.statSync(bundledFallback).isFile()) {
-      res.setHeader('Content-Type', getImageMimeType(fileName));
-      res.setHeader('Cache-Control', 'public, max-age=31536000');
-      fs.createReadStream(bundledFallback).pipe(res);
-      return;
-    }
-
-    res.status(404).send('Image not found');
+    res.setHeader('Content-Type', getImageMimeType(resolvedSource));
+    res.setHeader('Cache-Control', 'public, max-age=31536000');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    fs.createReadStream(resolvedSource).pipe(res);
   });
 
   // 2. Serve 3D models & SKP files: Persistent Disk first, then bundled public/models fallback
@@ -203,9 +270,13 @@ async function startServer(): Promise<void> {
       const filePath = path.join(IMAGES_DIR, cleanName);
       fs.writeFileSync(filePath, buffer);
 
+      const thumbs = await generateAllThumbnailsForUpload(filePath, cleanName, THUMBS_DIR);
+
       res.status(200).json({
         success: true,
         url: `/uploads/images/${cleanName}`,
+        thumbUrl: thumbs.card ? `/uploads/images/${cleanName}?variant=card` : `/uploads/images/${cleanName}`,
+        avatarThumbUrl: thumbs.avatar ? `/uploads/images/${cleanName}?variant=avatar` : `/uploads/images/${cleanName}`,
         fileName: cleanName,
         size: buffer.length,
       });
@@ -366,6 +437,56 @@ async function startServer(): Promise<void> {
   });
 
   // 7. Render SKP to GLB API Proxy (https://skptoglb.onrender.com/convert)
+  const convertSkpBufferToGlb = async (
+    fileBuffer: Buffer,
+    originalFilename: string
+  ): Promise<
+    | { ok: true; fileName: string; savedFileName: string; url: string; size: number; glbBuffer: Buffer }
+    | { ok: false; status: number; error: string }
+  > => {
+    const formData = new FormData();
+    const blob = new Blob([new Uint8Array(fileBuffer)], { type: 'application/octet-stream' });
+    formData.append('file', blob, originalFilename);
+
+    const renderResponse = await fetch('https://skptoglb.onrender.com/convert', {
+      method: 'POST',
+      body: formData,
+    });
+
+    if (!renderResponse.ok) {
+      let errorDetail = 'Erro ao processar conversão na API.';
+      try {
+        const errorJson = (await renderResponse.json()) as { detail?: string; message?: string };
+        errorDetail = errorJson.detail || errorJson.message || errorDetail;
+      } catch {
+        const errorText = await renderResponse.text().catch(() => '');
+        if (errorText) errorDetail = errorText;
+      }
+
+      const statusCode = renderResponse.status >= 400 && renderResponse.status < 600 ? renderResponse.status : 502;
+      return { ok: false, status: statusCode, error: errorDetail };
+    }
+
+    const arrayBuffer = await renderResponse.arrayBuffer();
+    const glbBuffer = Buffer.from(arrayBuffer);
+
+    const baseName = path.basename(originalFilename).replace(/\.skp$/i, '') || 'modelo';
+    const cleanBase = baseName.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const glbFileName = `${Date.now()}_${cleanBase}.glb`;
+    const glbFilePath = path.join(MODELS_DIR, glbFileName);
+    fs.writeFileSync(glbFilePath, glbBuffer);
+    const savedUrl = `/models/${glbFileName}`;
+
+    return {
+      ok: true,
+      fileName: `${baseName}.glb`,
+      savedFileName: glbFileName,
+      url: savedUrl,
+      size: glbBuffer.length,
+      glbBuffer,
+    };
+  };
+
   app.options('/api/convert-skp-render', (_req: Request, res: Response) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -387,63 +508,127 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      const formData = new FormData();
-      const blob = new Blob([new Uint8Array(fileBuffer)], { type: 'application/octet-stream' });
-      formData.append('file', blob, originalFilename);
-
-      const renderResponse = await fetch('https://skptoglb.onrender.com/convert', {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (!renderResponse.ok) {
-        let errorDetail = 'Erro ao processar conversão na API.';
-        try {
-          const errorJson = (await renderResponse.json()) as { detail?: string; message?: string };
-          errorDetail = errorJson.detail || errorJson.message || errorDetail;
-        } catch {
-          const errorText = await renderResponse.text().catch(() => '');
-          if (errorText) errorDetail = errorText;
-        }
-
-        const statusCode = renderResponse.status >= 400 && renderResponse.status < 600 ? renderResponse.status : 502;
-        res.status(statusCode).json({
+      const result = await convertSkpBufferToGlb(fileBuffer, originalFilename);
+      if (!result.ok) {
+        res.status(result.status).json({
           success: false,
-          status: renderResponse.status,
-          error: errorDetail,
+          status: result.status,
+          error: result.error,
         });
         return;
       }
 
-      const arrayBuffer = await renderResponse.arrayBuffer();
-      const glbBuffer = Buffer.from(arrayBuffer);
-
-      const baseName = path.basename(originalFilename).replace(/\.skp$/i, '');
-      const cleanBase = baseName.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const glbFileName = `${Date.now()}_${cleanBase}.glb`;
-      const glbFilePath = path.join(MODELS_DIR, glbFileName);
-      fs.writeFileSync(glbFilePath, glbBuffer);
-      const savedUrl = `/models/${glbFileName}`;
-
       if (returnJson) {
         res.status(200).json({
           success: true,
-          fileName: `${baseName}.glb`,
-          savedFileName: glbFileName,
-          url: savedUrl,
-          size: glbBuffer.length,
+          fileName: result.fileName,
+          savedFileName: result.savedFileName,
+          url: result.url,
+          size: result.size,
         });
       } else {
         res.status(200);
         res.setHeader('Content-Type', 'model/gltf-binary');
-        res.setHeader('Content-Disposition', `attachment; filename="${baseName}.glb"`);
-        res.setHeader('X-Saved-Model-Url', savedUrl);
-        res.setHeader('X-Model-Filename', `${baseName}.glb`);
-        res.setHeader('Content-Length', glbBuffer.length.toString());
-        res.send(glbBuffer);
+        res.setHeader('Content-Disposition', `attachment; filename="${result.fileName}"`);
+        res.setHeader('X-Saved-Model-Url', result.url);
+        res.setHeader('X-Model-Filename', result.fileName);
+        res.setHeader('Content-Length', result.size.toString());
+        res.send(result.glbBuffer);
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Falha interna ao processar requisição de conversão.';
+      res.status(500).json({ success: false, error: message });
+    }
+  });
+
+  // 7b. Convert an already-imported .SKP (stored on disk at /models/... or remote URL) to .GLB
+  app.post('/api/convert-skp-render-from-url', express.json({ limit: '1mb' }), async (req: Request, res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    try {
+      ensureStorageDirs();
+      const body = (req.body || {}) as { skpUrl?: string; filename?: string };
+      const rawUrl = typeof body.skpUrl === 'string' ? body.skpUrl.trim() : '';
+      if (!rawUrl) {
+        res.status(400).json({ success: false, error: 'URL do arquivo .SKP não informada.' });
+        return;
+      }
+
+      let fileBuffer: Buffer | null = null;
+      let resolvedName = typeof body.filename === 'string' && body.filename.trim() ? body.filename.trim() : '';
+
+      if (rawUrl.startsWith('/models/')) {
+        const cleanSegment = path.basename(rawUrl.split('?')[0]);
+        const diskPath = path.join(MODELS_DIR, cleanSegment);
+        const bundledPath = path.join(BUNDLED_MODELS_DIR, cleanSegment);
+        const targetPath =
+          fs.existsSync(diskPath) && fs.statSync(diskPath).isFile()
+            ? diskPath
+            : fs.existsSync(bundledPath) && fs.statSync(bundledPath).isFile()
+              ? bundledPath
+              : null;
+
+        if (!targetPath) {
+          res.status(404).json({
+            success: false,
+            error: 'Arquivo .SKP não encontrado no servidor. Envie o arquivo novamente na Seção 2.',
+          });
+          return;
+        }
+        fileBuffer = fs.readFileSync(targetPath);
+        if (!resolvedName) resolvedName = cleanSegment;
+      } else if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
+        const remoteRes = await fetch(rawUrl);
+        if (!remoteRes.ok) {
+          res.status(502).json({
+            success: false,
+            error: `Não foi possível baixar o arquivo .SKP do link informado (HTTP ${remoteRes.status}).`,
+          });
+          return;
+        }
+        fileBuffer = Buffer.from(await remoteRes.arrayBuffer());
+        if (!resolvedName) {
+          try {
+            resolvedName = path.basename(new URL(rawUrl).pathname) || 'modelo.skp';
+          } catch {
+            resolvedName = 'modelo.skp';
+          }
+        }
+      } else {
+        res.status(400).json({
+          success: false,
+          error: 'Link do arquivo .SKP inválido. Envie o arquivo na Seção 2 ou informe um link http(s).',
+        });
+        return;
+      }
+
+      if (!fileBuffer || fileBuffer.length === 0) {
+        res.status(400).json({ success: false, error: 'O arquivo .SKP está vazio.' });
+        return;
+      }
+
+      if (!resolvedName.toLowerCase().endsWith('.skp')) {
+        resolvedName = `${resolvedName}.skp`;
+      }
+
+      const result = await convertSkpBufferToGlb(fileBuffer, resolvedName);
+      if (!result.ok) {
+        res.status(result.status).json({
+          success: false,
+          status: result.status,
+          error: result.error,
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        fileName: result.fileName,
+        savedFileName: result.savedFileName,
+        url: result.url,
+        size: result.size,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Falha interna ao converter o arquivo .SKP.';
       res.status(500).json({ success: false, error: message });
     }
   });

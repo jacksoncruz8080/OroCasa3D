@@ -615,12 +615,12 @@ export const INITIAL_QUOTES: Quote[] = [
 
 export const INITIAL_USERS: UserProfile[] = [
   {
-    id: 'usr-admin-01',
-    name: 'Henrique Valente',
-    email: 'jacksontesteapi@gmail.com',
+    id: 'usr-admin-official',
+    name: 'Administrador ORO CASA',
+    email: 'admin@orocasa.com.br',
     phone: '(65) 99911-6685',
     role: 'admin',
-    company: 'ORO casa Showroom Cuiabá',
+    company: 'ORO CASA',
     status: 'active',
     createdAt: '2026-01-01T08:00:00Z',
   },

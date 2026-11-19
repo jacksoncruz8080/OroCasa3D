@@ -1,16 +1,27 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'path';
 import fs from 'fs';
+import { hashPassword } from './auth.ts';
+
+const OFFICIAL_ADMIN_EMAIL = 'admin@orocasa.com.br';
+const OFFICIAL_ADMIN_INITIAL_PASSWORD = process.env.ADMIN_INITIAL_PASSWORD?.trim() || 'OroCasa#@$123';
 
 export type DbProfessionalType = 'architect' | 'seller';
 export type DbSystemRole = 'user' | 'admin';
 export type DbLibraryVisibility = 'public' | 'private';
+
+export interface DbAvatarPosition {
+  x: number;
+  y: number;
+  scale: number;
+}
 
 export interface DbUserRow {
   id: string;
   name: string;
   email: string;
   photo_url: string | null;
+  photo_position?: string | null;
   phone: string | null;
   professional_type: DbProfessionalType;
   role: DbSystemRole;
@@ -29,6 +40,8 @@ export interface DbLibraryRow {
   name: string;
   description: string;
   cover_image: string;
+  owner_photo_url?: string | null;
+  owner_photo_position?: string | null;
   visibility: DbLibraryVisibility;
   created_at: string;
   updated_at: string;
@@ -92,6 +105,7 @@ export function getDb(storageDir: string): DatabaseSync {
       name TEXT NOT NULL,
       email TEXT NOT NULL UNIQUE,
       photo_url TEXT,
+      photo_position TEXT,
       phone TEXT,
       professional_type TEXT NOT NULL CHECK(professional_type IN ('architect', 'seller')),
       role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user', 'admin')),
@@ -159,6 +173,8 @@ export function getDb(storageDir: string): DatabaseSync {
       name TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       cover_image TEXT NOT NULL,
+      owner_photo_url TEXT,
+      owner_photo_position TEXT,
       visibility TEXT NOT NULL DEFAULT 'private' CHECK(visibility IN ('public', 'private')),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -185,33 +201,84 @@ export function getDb(storageDir: string): DatabaseSync {
   if (!userCols.some((c) => c.name === 'password_hash')) {
     db.exec('ALTER TABLE users ADD COLUMN password_hash TEXT;');
   }
+  if (!userCols.some((c) => c.name === 'photo_position')) {
+    db.exec('ALTER TABLE users ADD COLUMN photo_position TEXT;');
+  }
+
+  const libCols = db.prepare('PRAGMA table_info(libraries)').all() as Array<{ name: string }>;
+  if (!libCols.some((c) => c.name === 'owner_photo_url')) {
+    db.exec('ALTER TABLE libraries ADD COLUMN owner_photo_url TEXT;');
+  }
+  if (!libCols.some((c) => c.name === 'owner_photo_position')) {
+    db.exec('ALTER TABLE libraries ADD COLUMN owner_photo_position TEXT;');
+  }
 
   seedInitialData(db);
+  ensureProductionAdmin(db);
   dbInstance = db;
   return db;
+}
+
+function ensureProductionAdmin(db: DatabaseSync): void {
+  // Enforce single exclusive admin: demote any other account that previously held admin privileges
+  db.prepare("UPDATE users SET role = 'user' WHERE role = 'admin' AND LOWER(email) != LOWER(?)").run(
+    OFFICIAL_ADMIN_EMAIL
+  );
+
+  const existingAdmin = db
+    .prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)')
+    .get(OFFICIAL_ADMIN_EMAIL) as DbUserRow | undefined;
+
+  if (!existingAdmin) {
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO users (
+        id, name, email, photo_url, phone, professional_type, role, company, caurcau, city, state, status, password_hash, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'admin', ?, ?, ?, ?, 'active', ?, ?)
+    `).run(
+      'usr-admin-official',
+      'Administrador ORO CASA',
+      OFFICIAL_ADMIN_EMAIL,
+      null,
+      '(65) 99911-6685',
+      'seller',
+      'ORO CASA',
+      null,
+      'Cuiabá',
+      'MT',
+      hashPassword(OFFICIAL_ADMIN_INITIAL_PASSWORD),
+      now
+    );
+  } else {
+    const passwordHash = existingAdmin.password_hash || hashPassword(OFFICIAL_ADMIN_INITIAL_PASSWORD);
+    db.prepare(
+      "UPDATE users SET role = 'admin', status = 'active', password_hash = ? WHERE id = ?"
+    ).run(passwordHash, existingAdmin.id);
+  }
 }
 
 function seedInitialData(db: DatabaseSync): void {
   const userCountRow = db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number };
   if (userCountRow.count === 0) {
     const insertUser = db.prepare(`
-      INSERT INTO users (id, name, email, photo_url, phone, professional_type, role, company, caurcau, city, state, status, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO users (id, name, email, photo_url, phone, professional_type, role, company, caurcau, city, state, status, password_hash, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     insertUser.run(
-      'usr-admin-01',
-      'Henrique Valente',
-      'jacksontesteapi@gmail.com',
+      'usr-admin-official',
+      'Administrador ORO CASA',
+      OFFICIAL_ADMIN_EMAIL,
       null,
       '(65) 99911-6685',
-      'architect',
+      'seller',
       'admin',
-      'ORO casa Showroom Cuiabá',
+      'ORO CASA',
       null,
       'Cuiabá',
       'MT',
       'active',
+      hashPassword(OFFICIAL_ADMIN_INITIAL_PASSWORD),
       '2026-01-01T08:00:00Z'
     );
     insertUser.run(
@@ -227,6 +294,7 @@ function seedInitialData(db: DatabaseSync): void {
       'São Paulo',
       'SP',
       'active',
+      null,
       '2026-01-05T10:00:00Z'
     );
     insertUser.run(
@@ -242,6 +310,7 @@ function seedInitialData(db: DatabaseSync): void {
       'São Paulo',
       'SP',
       'active',
+      null,
       '2026-01-12T11:20:00Z'
     );
     insertUser.run(
@@ -257,6 +326,7 @@ function seedInitialData(db: DatabaseSync): void {
       'Cuiabá',
       'MT',
       'active',
+      null,
       '2026-01-02T09:00:00Z'
     );
   }
@@ -760,6 +830,32 @@ export function serializeProductRow(row: DbProductRow, includePrice: boolean) {
   };
 }
 
+export function sanitizeAvatarPosition(input: unknown): DbAvatarPosition | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const obj = input as { x?: unknown; y?: unknown; scale?: unknown };
+  const rawX = Number(obj.x);
+  const rawY = Number(obj.y);
+  const rawScale = Number(obj.scale);
+  if (!Number.isFinite(rawX) && !Number.isFinite(rawY) && !Number.isFinite(rawScale)) {
+    return undefined;
+  }
+  const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+  return {
+    x: Number.isFinite(rawX) ? Math.round(clamp(rawX, 0, 100) * 10) / 10 : 50,
+    y: Number.isFinite(rawY) ? Math.round(clamp(rawY, 0, 100) * 10) / 10 : 50,
+    scale: Number.isFinite(rawScale) ? Math.round(clamp(rawScale, 1, 2.5) * 100) / 100 : 1,
+  };
+}
+
+export function parseAvatarPosition(raw: string | null | undefined): DbAvatarPosition | undefined {
+  if (!raw || typeof raw !== 'string') return undefined;
+  try {
+    return sanitizeAvatarPosition(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+}
+
 export function serializeUserRow(row: DbUserRow) {
   const uiRole =
     row.role === 'admin'
@@ -777,6 +873,7 @@ export function serializeUserRow(row: DbUserRow) {
     professionalType: row.professional_type,
     systemRole: row.role,
     avatarUrl: row.photo_url || undefined,
+    avatarPosition: parseAvatarPosition(row.photo_position),
     company: row.company || undefined,
     caurcau: row.caurcau || undefined,
     city: row.city || undefined,

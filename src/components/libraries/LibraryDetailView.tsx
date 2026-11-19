@@ -2,13 +2,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiClient } from '../../lib/apiClient.ts';
 import { uploadImageAsset } from '../../lib/storageService.ts';
-import { Library, LibraryVisibility } from '../../types/index.ts';
+import { AvatarPosition, Library, LibraryVisibility } from '../../types/index.ts';
 import { formatBRL, formatDimensions } from '../../utils/calculations.ts';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
   Box,
+  Copy,
   Edit3,
   Eye,
   EyeOff,
@@ -21,6 +22,11 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { LibraryCover } from './LibraryCover.tsx';
+import { CopyLibraryModal } from './CopyLibraryModal.tsx';
+import { DEFAULT_AVATAR_POSITION, OwnerAvatar } from '../common/OwnerAvatar.tsx';
+import { AvatarPositionEditor } from '../common/AvatarPositionEditor.tsx';
+import { getThumbnailUrl } from '../../lib/imageUtils.ts';
 
 export const LibraryDetailView: React.FC = () => {
   const {
@@ -43,12 +49,17 @@ export const LibraryDetailView: React.FC = () => {
 
   // Edit Library Modal state
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [copyModalOpen, setCopyModalOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editCover, setEditCover] = useState('');
+  const [editOwnerPhoto, setEditOwnerPhoto] = useState('');
+  const [editOwnerPhotoPos, setEditOwnerPhotoPos] = useState<AvatarPosition>(DEFAULT_AVATAR_POSITION);
+  const [applyOwnerPhotoToProfile, setApplyOwnerPhotoToProfile] = useState(true);
   const [editVisibility, setEditVisibility] = useState<LibraryVisibility>('private');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [isUploadingOwnerPhoto, setIsUploadingOwnerPhoto] = useState(false);
   const editBackdropDownRef = useRef(false);
 
   const loadLibrary = useCallback(async () => {
@@ -89,7 +100,10 @@ export const LibraryDetailView: React.FC = () => {
     if (!library) return;
     setEditName(library.name);
     setEditDesc(library.description);
-    setEditCover(library.coverImage);
+    setEditCover(library.coverImage || '');
+    setEditOwnerPhoto(library.owner?.photoUrl || '');
+    setEditOwnerPhotoPos(library.owner?.photoPosition || DEFAULT_AVATAR_POSITION);
+    setApplyOwnerPhotoToProfile(!currentUser?.avatarUrl);
     setEditVisibility(library.visibility);
     setEditModalOpen(true);
   };
@@ -97,12 +111,20 @@ export const LibraryDetailView: React.FC = () => {
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!library) return;
+    if (isUploadingCover || isUploadingOwnerPhoto) {
+      showToast('Aguarde o envio da imagem terminar antes de salvar.');
+      return;
+    }
     setIsSavingEdit(true);
     try {
+      const trimmedOwnerPhoto = editOwnerPhoto.trim();
       const updated = await updateLibrary(library.id, {
         name: editName.trim(),
         description: editDesc.trim(),
         coverImage: editCover.trim(),
+        ownerPhotoUrl: trimmedOwnerPhoto ? trimmedOwnerPhoto : currentUser?.avatarUrl ? '' : null,
+        ownerPhotoPosition: trimmedOwnerPhoto ? editOwnerPhotoPos : null,
+        applyPhotoToProfile: Boolean(trimmedOwnerPhoto && applyOwnerPhotoToProfile),
         visibility: editVisibility,
       });
       if (updated) {
@@ -127,6 +149,20 @@ export const LibraryDetailView: React.FC = () => {
     } finally {
       setIsUploadingCover(false);
       e.target.value = '';
+    }
+  };
+
+  const handleEditOwnerPhotoUpload = async (file: File) => {
+    setIsUploadingOwnerPhoto(true);
+    try {
+      const uploaded = await uploadImageAsset(file);
+      setEditOwnerPhoto(uploaded.url);
+      setEditOwnerPhotoPos(DEFAULT_AVATAR_POSITION);
+      showToast('Foto enviada! Arraste na bolinha para enquadrar o rosto.');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao enviar foto.');
+    } finally {
+      setIsUploadingOwnerPhoto(false);
     }
   };
 
@@ -173,14 +209,6 @@ export const LibraryDetailView: React.FC = () => {
       setLibrary(updated);
     }
   };
-
-  const getInitials = (name: string) =>
-    name
-      .split(' ')
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((p) => p[0]?.toUpperCase() || '')
-      .join('');
 
   if (isLoading) {
     return (
@@ -293,11 +321,16 @@ export const LibraryDetailView: React.FC = () => {
         {/* Hero / Header Card */}
         <div className="bg-white rounded border border-[#D9D1C5]/60 overflow-hidden shadow-xs grid grid-cols-1 lg:grid-cols-12">
           <div className="lg:col-span-5 aspect-[16/10] lg:aspect-auto lg:min-h-[300px] bg-[#EFECE6] overflow-hidden">
-            <img
-              src={library.coverImage}
+            <LibraryCover
+              coverImage={library.coverImage}
+              previewImages={
+                library.previewImages && library.previewImages.length > 0
+                  ? library.previewImages
+                  : items.map((entry) => entry.product?.images?.[0] || '').filter(Boolean)
+              }
+              ownerName={ownerName}
               alt={library.name}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
+              size="lg"
             />
           </div>
 
@@ -339,20 +372,12 @@ export const LibraryDetailView: React.FC = () => {
 
               {/* Owner Attribution */}
               <div className="flex items-center gap-3 pt-2">
-                <div className="w-10 h-10 rounded-full bg-[#EFECE6] border border-[#D9D1C5] overflow-hidden flex items-center justify-center shrink-0">
-                  {library.owner?.photoUrl ? (
-                    <img
-                      src={library.owner.photoUrl}
-                      alt={ownerName}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span className="text-xs font-serif text-[#242424] font-semibold">
-                      {getInitials(ownerName)}
-                    </span>
-                  )}
-                </div>
+                <OwnerAvatar
+                  name={ownerName}
+                  photoUrl={library.owner?.photoUrl}
+                  photoPosition={library.owner?.photoPosition}
+                  size="md"
+                />
                 <div>
                   <div className="text-sm font-medium text-[#242424]">{ownerName}</div>
                   <div className="text-xs text-[#8C734B] font-medium">
@@ -414,6 +439,23 @@ export const LibraryDetailView: React.FC = () => {
                 )}
               </div>
             )}
+
+            {/* Authenticated Non-Owner Action: Copy Library */}
+            {currentUser && !isOwner && (
+              <div className="pt-5 border-t border-[#F7F6F2] flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setCopyModalOpen(true)}
+                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-2 transition-colors cursor-pointer shadow-xs"
+                >
+                  <Copy className="w-4 h-4" />
+                  <span>Copiar para Minha Biblioteca</span>
+                </button>
+                <span className="text-xs text-[#5A5752]">
+                  Salve todos os móveis desta seleção em uma biblioteca da sua conta.
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -459,8 +501,10 @@ export const LibraryDetailView: React.FC = () => {
                       className="relative aspect-[4/3] bg-[#EFECE6] overflow-hidden cursor-pointer"
                     >
                       <img
-                        src={product.images[0]}
+                        src={getThumbnailUrl(product.images[0], 'card')}
                         alt={product.name}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
@@ -613,16 +657,40 @@ export const LibraryDetailView: React.FC = () => {
                 />
               </div>
 
-              <div>
-                <label className="block uppercase text-xs tracking-wider text-[#5A5752] mb-1 font-medium">
-                  Imagem de Capa
-                </label>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block uppercase text-xs tracking-wider text-[#5A5752] font-medium">
+                    Imagem de Capa (opcional)
+                  </label>
+                  {editCover.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setEditCover('')}
+                      className="text-xs text-red-700 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remover capa</span>
+                    </button>
+                  )}
+                </div>
+                <div className="aspect-[16/9] rounded overflow-hidden bg-[#EFECE6] border border-[#D9D1C5]">
+                  <LibraryCover
+                    coverImage={editCover}
+                    previewImages={
+                      library.previewImages && library.previewImages.length > 0
+                        ? library.previewImages
+                        : items.map((entry) => entry.product?.images?.[0] || '').filter(Boolean)
+                    }
+                    ownerName={ownerName}
+                    alt={editName || library.name}
+                  />
+                </div>
                 <div className="flex items-center gap-3">
                   <input
                     type="text"
                     value={editCover}
                     onChange={(e) => setEditCover(e.target.value)}
-                    placeholder="URL da imagem ou faça upload"
+                    placeholder="Cole uma URL ou envie uma foto (opcional)"
                     className="flex-1 p-2.5 bg-[#F7F6F2] border border-[#D9D1C5] rounded text-[#242424] text-sm"
                   />
                   <label className="px-3 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white rounded flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors text-xs uppercase tracking-wider font-medium">
@@ -631,15 +699,45 @@ export const LibraryDetailView: React.FC = () => {
                     ) : (
                       <Upload className="w-4 h-4" />
                     )}
-                    <span>Enviar Foto</span>
+                    <span>{isUploadingCover ? 'Enviando...' : 'Enviar Foto'}</span>
                     <input
                       type="file"
                       accept="image/*"
+                      disabled={isUploadingCover}
                       onChange={handleCoverUpload}
                       className="hidden"
                     />
                   </label>
                 </div>
+                <p className="text-xs text-[#5A5752] leading-relaxed">
+                  Sem imagem definida, a capa mostra automaticamente o mosaico dos móveis desta biblioteca ou as iniciais do responsável.
+                </p>
+              </div>
+
+              {/* Optional Architect / Seller Avatar with Drag & Zoom Positioning */}
+              <div className="space-y-2 pt-1">
+                <AvatarPositionEditor
+                  label="Foto do Arquiteto / Vendedor na Bolinha (opcional)"
+                  ownerName={ownerName}
+                  photoUrl={editOwnerPhoto}
+                  position={editOwnerPhotoPos}
+                  onPhotoUrlChange={setEditOwnerPhoto}
+                  onPositionChange={setEditOwnerPhotoPos}
+                  onUploadFile={handleEditOwnerPhotoUpload}
+                  isUploading={isUploadingOwnerPhoto}
+                  helperText="Opcional: adicione a foto do arquiteto ou vendedor para exibir na bolinha ao lado do nome."
+                />
+                {editOwnerPhoto.trim() && (
+                  <label className="flex items-center gap-2 text-xs text-[#5A5752] cursor-pointer select-none pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={applyOwnerPhotoToProfile}
+                      onChange={(e) => setApplyOwnerPhotoToProfile(e.target.checked)}
+                      className="accent-[#8C734B] rounded cursor-pointer"
+                    />
+                    <span>Usar esta foto também como minha foto de perfil</span>
+                  </label>
+                )}
               </div>
 
               <div>
@@ -688,17 +786,26 @@ export const LibraryDetailView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingEdit}
-                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+                  disabled={isSavingEdit || isUploadingCover || isUploadingOwnerPhoto}
+                  className="px-5 py-2.5 bg-[#242424] hover:bg-[#A58A60] disabled:opacity-60 text-white text-xs uppercase tracking-wider font-medium rounded flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  {isSavingEdit && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>Salvar Alterações</span>
+                  {(isSavingEdit || isUploadingCover || isUploadingOwnerPhoto) && (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  )}
+                  <span>
+                    {isUploadingCover || isUploadingOwnerPhoto ? 'Enviando Imagem...' : 'Salvar Alterações'}
+                  </span>
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+      {/* Copy Library Modal */}
+      <CopyLibraryModal
+        sourceLibrary={copyModalOpen ? library : null}
+        onClose={() => setCopyModalOpen(false)}
+      />
     </div>
   );
 };

@@ -3,6 +3,12 @@ export type ProfessionalType = 'architect' | 'seller';
 export type SystemRole = 'user' | 'admin';
 export type LibraryVisibility = 'public' | 'private';
 
+export interface AvatarPosition {
+  x: number; // 0-100
+  y: number; // 0-100
+  scale: number; // 1-2.5
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -21,12 +27,14 @@ export interface UserProfile {
   status: 'active' | 'pending_approval' | 'blocked';
   createdAt: string;
   avatarUrl?: string;
+  avatarPosition?: AvatarPosition;
 }
 
 export interface LibraryOwnerSummary {
   id: string;
   name: string;
   photoUrl?: string;
+  photoPosition?: AvatarPosition;
   professionalType: ProfessionalType;
   company?: string;
 }
@@ -46,6 +54,8 @@ export interface Library {
   name: string;
   description: string;
   coverImage: string;
+  ownerPhotoUrl?: string | null;
+  ownerPhotoPosition?: AvatarPosition;
   visibility: LibraryVisibility;
   createdAt: string;
   updatedAt: string;

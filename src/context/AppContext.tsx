@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
+  AvatarPosition,
   Product,
   CategoryInfo,
   Manufacturer,
@@ -54,7 +55,6 @@ export interface PendingGoogleOnboarding {
   name: string;
   email: string;
   photoUrl?: string;
-  isManualOrDemo?: boolean;
 }
 
 interface AppContextType {
@@ -87,7 +87,6 @@ interface AppContextType {
   googleOAuthConfigured: boolean;
   googleCallbackUrl: string;
   loginWithGoogle: () => Promise<void>;
-  startFirstAccessRegistration: (preset?: { name?: string; email?: string; photoUrl?: string }) => void;
   completeGoogleOnboarding: (payload: {
     onboardingToken?: string;
     name: string;
@@ -115,7 +114,6 @@ interface AppContextType {
   }) => Promise<{ success: boolean; message?: string; error?: string }>;
   logout: () => Promise<void>;
   updateCurrentUser: (updates: Partial<UserProfile>) => Promise<void>;
-  switchDemoRole: (role: UserRole) => Promise<void>;
   registerArchitect: (data: Omit<UserProfile, 'id' | 'role' | 'status' | 'createdAt'>) => void;
   approveUser: (userId: string) => void;
   blockUser: (userId: string) => void;
@@ -136,19 +134,46 @@ interface AppContextType {
   publicLibraries: Library[];
   myLibraries: Library[];
   isLibrariesLoading: boolean;
-  refreshPublicLibraries: (params?: { q?: string; professionalType?: 'all' | ProfessionalType }) => Promise<void>;
+  refreshPublicLibraries: (params?: {
+    q?: string;
+    professionalType?: 'all' | ProfessionalType;
+    sort?: 'recent' | 'items-desc' | 'name-asc';
+    page?: number;
+    limit?: number;
+  }) => Promise<void>;
   refreshMyLibraries: () => Promise<void>;
   createLibrary: (payload: {
     name: string;
     description: string;
     coverImage: string;
+    ownerPhotoUrl?: string | null;
+    ownerPhotoPosition?: AvatarPosition | null;
+    applyPhotoToProfile?: boolean;
     visibility: LibraryVisibility;
   }) => Promise<Library | null>;
   updateLibrary: (
     id: string,
-    updates: Partial<{ name: string; description: string; coverImage: string; visibility: LibraryVisibility }>
+    updates: Partial<{
+      name: string;
+      description: string;
+      coverImage: string;
+      ownerPhotoUrl: string | null;
+      ownerPhotoPosition: AvatarPosition | null;
+      applyPhotoToProfile: boolean;
+      visibility: LibraryVisibility;
+    }>
   ) => Promise<Library | null>;
   deleteLibrary: (id: string) => Promise<boolean>;
+  copyLibrary: (
+    sourceLibraryId: string,
+    payload: {
+      mode: 'new' | 'existing';
+      targetLibraryId?: string;
+      name?: string;
+      description?: string;
+      visibility?: LibraryVisibility;
+    }
+  ) => Promise<{ library: Library; addedCount: number; skippedCount: number } | null>;
   addProductToLibrary: (libraryId: string, productId: string) => Promise<Library | null>;
   removeProductFromLibrary: (libraryId: string, productId: string) => Promise<Library | null>;
   reorderLibraryProducts: (libraryId: string, productIds: string[]) => Promise<Library | null>;
@@ -352,10 +377,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const refreshPublicLibraries = useCallback(
-    async (params?: { q?: string; professionalType?: 'all' | ProfessionalType }) => {
+    async (params?: {
+      q?: string;
+      professionalType?: 'all' | ProfessionalType;
+      sort?: 'recent' | 'items-desc' | 'name-asc';
+      page?: number;
+      limit?: number;
+    }) => {
       setIsLibrariesLoading(true);
       try {
-        const res = await apiClient.getPublicLibraries(params);
+        const res = await apiClient.getPublicLibraries(params ?? { page: 1, limit: 6 });
         setPublicLibraries(res.libraries || []);
       } catch {
         // ignore
@@ -540,13 +571,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await apiClient.getGoogleAuthUrl();
       if (!res.configured || !res.url) {
         setIsAuthLoading(false);
-        setPendingGoogleOnboarding({
-          name: '',
-          email: '',
-          photoUrl: '',
-          isManualOrDemo: true,
-        });
-        showToast('Credenciais Google OAuth ainda não configuradas. Preencha seu primeiro cadastro abaixo.');
+        showToast('Login com Google indisponível no momento. Utilize seu e-mail e senha para entrar ou criar sua conta.');
         return;
       }
 
@@ -559,16 +584,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsAuthLoading(false);
       showToast(err instanceof Error ? err.message : 'Erro ao iniciar autenticação Google.');
     }
-  };
-
-  const startFirstAccessRegistration = (preset?: { name?: string; email?: string; photoUrl?: string }) => {
-    setPendingGoogleOnboarding({
-      name: preset?.name || '',
-      email: preset?.email || '',
-      photoUrl: preset?.photoUrl || '',
-      isManualOrDemo: true,
-    });
-    setCurrentView('login');
   };
 
   const completeGoogleOnboarding = async (payload: {
@@ -762,45 +777,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         city: updates.city,
         state: updates.state,
         photoUrl: updates.avatarUrl,
+        ...('avatarPosition' in updates ? { photoPosition: updates.avatarPosition ?? null } : {}),
       });
       setCurrentUser(res.user);
       setUsers((prev) => prev.map((u) => (u.id === res.user.id ? res.user : u)));
       refreshPublicLibraries();
+      refreshMyLibraries();
       showToast('Dados cadastrais atualizados com sucesso.');
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Erro ao atualizar perfil.');
-    }
-  };
-
-  const switchDemoRole = async (role: UserRole) => {
-    setIsAuthLoading(true);
-    try {
-      const res = await apiClient.switchDemoRole(role);
-      setCurrentUser(res.user);
-      setPendingGoogleOnboarding(null);
-
-      if (!res.user) {
-        setCurrentView('home');
-        showToast('Visualizando como Visitante Público');
-      } else if (pendingLibraryProductId) {
-        const targetProdId = pendingLibraryProductId;
-        setPendingLibraryProductId(null);
-        setSelectedProductId(targetProdId);
-        setCurrentView('product-detail');
-        setAddToLibraryModalProductId(targetProdId);
-      } else if (res.user.role === 'admin') {
-        setCurrentView('admin-dashboard');
-        showToast(`Acesso concedido: ${res.user.name} (Administrador)`);
-      } else {
-        setCurrentView('my-account');
-        showToast(
-          `Conectado como: ${res.user.name} (${res.user.professionalType === 'seller' ? 'Vendedor' : 'Arquiteto'})`
-        );
-      }
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : 'Erro ao alternar perfil de demonstração.');
-    } finally {
-      setIsAuthLoading(false);
     }
   };
 
@@ -823,11 +808,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const blockUser = (userId: string) => {
+    const target = users.find((u) => u.id === userId);
+    if (target?.role === 'admin') {
+      showToast('A conta do administrador oficial não pode ser bloqueada.');
+      return;
+    }
     setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, status: 'blocked' } : u)));
     showToast('Usuário bloqueado.');
   };
 
   const createUser = (userData: Omit<UserProfile, 'id' | 'createdAt'>) => {
+    if (userData.role === 'admin') {
+      showToast('O sistema permite apenas o administrador oficial cadastrado.');
+      return;
+    }
     const newUser: UserProfile = {
       ...userData,
       id: `usr-${Date.now()}`,
@@ -838,11 +832,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateUserRole = (userId: string, role: UserRole) => {
+    const target = users.find((u) => u.id === userId);
+    if (role === 'admin' || target?.role === 'admin') {
+      showToast('A permissão de administrador é exclusiva da conta oficial.');
+      return;
+    }
     setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role } : u)));
     if (currentUser?.id === userId) {
       setCurrentUser((prev) => (prev ? { ...prev, role } : null));
     }
-    showToast(`Papel do usuário atualizado para "${role}".`);
+    showToast(`Papel do usuário atualizado para "${role === 'sales' ? 'Vendedor' : 'Arquiteto'}".`);
   };
 
   // Official Product CRUD (Admin-exclusive on backend)
@@ -917,11 +916,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     name: string;
     description: string;
     coverImage: string;
+    ownerPhotoUrl?: string | null;
+    ownerPhotoPosition?: AvatarPosition | null;
+    applyPhotoToProfile?: boolean;
     visibility: LibraryVisibility;
   }): Promise<Library | null> => {
     try {
       const res = await apiClient.createLibrary(payload);
       setMyLibraries((prev) => [res.library, ...prev]);
+      if (res.user) {
+        setCurrentUser(res.user);
+        setUsers((prev) => prev.map((u) => (u.id === res.user!.id ? res.user! : u)));
+      }
       refreshPublicLibraries();
       showToast(`Biblioteca "${res.library.name}" criada com sucesso!`);
       return res.library;
@@ -933,11 +939,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateLibrary = async (
     id: string,
-    updates: Partial<{ name: string; description: string; coverImage: string; visibility: LibraryVisibility }>
+    updates: Partial<{
+      name: string;
+      description: string;
+      coverImage: string;
+      ownerPhotoUrl: string | null;
+      ownerPhotoPosition: AvatarPosition | null;
+      applyPhotoToProfile: boolean;
+      visibility: LibraryVisibility;
+    }>
   ): Promise<Library | null> => {
     try {
       const res = await apiClient.updateLibrary(id, updates);
       setMyLibraries((prev) => prev.map((l) => (l.id === id ? res.library : l)));
+      if (res.user) {
+        setCurrentUser(res.user);
+        setUsers((prev) => prev.map((u) => (u.id === res.user!.id ? res.user! : u)));
+        refreshMyLibraries();
+      }
       refreshPublicLibraries();
       showToast('Biblioteca atualizada.');
       return res.library;
@@ -957,6 +976,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Erro ao excluir biblioteca.');
       return false;
+    }
+  };
+
+  const copyLibrary = async (
+    sourceLibraryId: string,
+    payload: {
+      mode: 'new' | 'existing';
+      targetLibraryId?: string;
+      name?: string;
+      description?: string;
+      visibility?: LibraryVisibility;
+    }
+  ): Promise<{ library: Library; addedCount: number; skippedCount: number } | null> => {
+    try {
+      const res = await apiClient.copyLibrary(sourceLibraryId, payload);
+      setMyLibraries((prev) => {
+        const exists = prev.some((l) => l.id === res.library.id);
+        return exists
+          ? prev.map((l) => (l.id === res.library.id ? res.library : l))
+          : [res.library, ...prev];
+      });
+      refreshPublicLibraries();
+
+      if (res.mode === 'existing') {
+        if (res.addedCount === 0) {
+          showToast(`Todos os móveis já estavam salvos em "${res.library.name}".`);
+        } else {
+          showToast(
+            `${res.addedCount} ${res.addedCount === 1 ? 'móvel copiado' : 'móveis copiados'} para "${res.library.name}"!`
+          );
+        }
+      } else {
+        showToast(
+          `Biblioteca "${res.library.name}" copiada para sua conta (${res.addedCount} ${res.addedCount === 1 ? 'móvel' : 'móveis'}).`
+        );
+      }
+
+      return {
+        library: res.library,
+        addedCount: res.addedCount,
+        skippedCount: res.skippedCount,
+      };
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Erro ao copiar biblioteca.');
+      return null;
     }
   };
 
@@ -1072,11 +1136,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Comparator
   const addToComparator = (productId: string): { success: boolean; message: string } => {
-    if (!currentUser) {
-      setCurrentView('login');
-      showToast('Entre ou cadastre-se para comparar especificações.');
-      return { success: false, message: 'Autenticação necessária.' };
-    }
     if (comparatorIds.includes(productId)) {
       showToast('Este produto já está selecionado na comparação.');
       return { success: false, message: 'Produto já está no comparador.' };
@@ -1373,7 +1432,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         googleOAuthConfigured,
         googleCallbackUrl,
         loginWithGoogle,
-        startFirstAccessRegistration,
         completeGoogleOnboarding,
         registerWithCredentials,
         loginWithCredentials,
@@ -1381,7 +1439,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resetPassword,
         logout,
         updateCurrentUser,
-        switchDemoRole,
         registerArchitect,
         approveUser,
         blockUser,
@@ -1405,6 +1462,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createLibrary,
         updateLibrary,
         deleteLibrary,
+        copyLibrary,
         addProductToLibrary,
         removeProductFromLibrary,
         reorderLibraryProducts,
